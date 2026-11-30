@@ -4559,7 +4559,7 @@ export default function App() {
         </div>
 
         {/* MODALES GLOBALES */}
-        {isGkFormOpen && <GkFormModal initialData={editingGk} users={usersList} onClose={() => setIsGkFormOpen(false)} onSave={(data) => handleSaveDoc('goalkeepers', data, !editingGk, "Portero guardado").then(id => {if(id){setIsGkFormOpen(false); if(!editingGk){setSelectedGkId(id); setCurrentModule('reporte_detalle');}}})} theme={theme} darkMode={darkMode} />}
+        {isGkFormOpen && <GkFormModalPro initialData={editingGk} users={usersList} onClose={() => setIsGkFormOpen(false)} onSave={(data) => handleSaveDoc('goalkeepers', data, !editingGk, "Portero guardado").then(id => {if(id){setIsGkFormOpen(false); if(!editingGk){setSelectedGkId(id); setCurrentModule('reporte_detalle');}}})} theme={theme} darkMode={darkMode} />}
         
         {/* --- MODAL DE RIVAL CON ETIQUETA DE CREADOR --- */}
         {isRivalFormOpen && <RivalFormModal initialData={editingRival} onClose={() => setIsRivalFormOpen(false)} onSave={(data) => {
@@ -11318,6 +11318,521 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
           </form>
         </div>
       )}
+    </div>
+  );
+}
+// ==========================================
+// MODAL PRO DE PORTERO CON ATRIBUTOS 100% PERSONALIZABLES (VISION OS)
+// ==========================================
+function GkFormModalPro({ initialData, users = [], onClose, onSave, theme, darkMode }) {
+  const [step, setStep] = useState(1); // 1: IDENTIDAD | 2: FÍSICO & LIGA | 3: ATRIBUTOS
+
+  const [formData, setFormData] = useState(() => {
+    const base = initialData || {
+      name: '',
+      number: '',
+      birthYear: '',
+      nationality: 'España',
+      photoUrl: '',
+      team: TEAMS_LIST[0] || 'ALEVÍN A',
+      league: '',
+      group: '',
+      foot: 'Derecho',
+      hand: 'Derecha',
+      height: '',
+      assignedTo: ['all'],
+      skills: DUMMY_GOALKEEPER.skills.map(s => ({ ...s }))
+    };
+
+    const parsedSkills = (Array.isArray(base.skills) && base.skills.length >= 3)
+      ? base.skills.map(s => ({ subject: s.subject || 'Atributo', A: Number(s.A) ?? 75, fullMark: 100 }))
+      : DUMMY_GOALKEEPER.skills.map(s => ({ ...s }));
+
+    const normalizedAssigned = Array.isArray(base.assignedTo)
+      ? base.assignedTo
+      : (base.assignedTo ? [base.assignedTo] : ['all']);
+
+    return {
+      ...base,
+      skills: parsedSkills,
+      assignedTo: normalizedAssigned
+    };
+  });
+
+  const handleImageUpload = useImageUploader((base64) =>
+    setFormData(prev => ({ ...prev, photoUrl: base64 }))
+  );
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData(prev => ({ ...prev, [name]: value }));
+  };
+
+  // --- GESTIÓN DE ENTRENADORES ASIGNADOS ---
+  const trainersList = users.filter(u => u.role === 'trainer');
+  const isAllAssigned = (formData.assignedTo || []).includes('all');
+
+  const toggleAssignAll = () => {
+    setFormData(prev => ({
+      ...prev,
+      assignedTo: isAllAssigned ? [] : ['all']
+    }));
+  };
+
+  const toggleAssignTrainer = (trainerId) => {
+    setFormData(prev => {
+      const clean = (prev.assignedTo || []).filter(id => id !== 'all');
+      const exists = clean.includes(trainerId);
+      const next = exists ? clean.filter(id => id !== trainerId) : [...clean, trainerId];
+      return { ...prev, assignedTo: next.length === 0 ? ['all'] : next };
+    });
+  };
+
+  // --- GESTIÓN LIBRE DE ATRIBUTOS ---
+  const currentSkills = formData.skills || DUMMY_GOALKEEPER.skills;
+
+  const handleSkillScoreChange = (idx, val) => {
+    const cleanVal = Math.max(0, Math.min(100, parseInt(val) || 0));
+    setFormData(prev => ({
+      ...prev,
+      skills: prev.skills.map((s, i) => (i === idx ? { ...s, A: cleanVal } : s))
+    }));
+  };
+
+  const handleSkillNameChange = (idx, newName) => {
+    setFormData(prev => ({
+      ...prev,
+      skills: prev.skills.map((s, i) => (i === idx ? { ...s, subject: newName } : s))
+    }));
+  };
+
+  const handleAddSkill = (customName = '') => {
+    if (currentSkills.length >= 8) return;
+    const label = customName || `Atributo ${currentSkills.length + 1}`;
+    setFormData(prev => ({
+      ...prev,
+      skills: [...prev.skills, { subject: label, A: 75, fullMark: 100 }]
+    }));
+  };
+
+  const handleRemoveSkill = (idx) => {
+    if (currentSkills.length <= 3) return;
+    setFormData(prev => ({
+      ...prev,
+      skills: prev.skills.filter((_, i) => i !== idx)
+    }));
+  };
+
+  const handleResetDefaultSkills = () => {
+    setFormData(prev => ({
+      ...prev,
+      skills: DUMMY_GOALKEEPER.skills.map(s => ({ ...s }))
+    }));
+  };
+
+  const handleFinalSave = () => {
+    if (!String(formData.name || '').trim()) return;
+    const cleanedSkills = (formData.skills || DUMMY_GOALKEEPER.skills).map((s, idx) => ({
+      subject: String(s.subject || '').trim() || `Atributo ${idx + 1}`,
+      A: Math.max(0, Math.min(100, parseInt(s.A) || 0)),
+      fullMark: 100
+    }));
+
+    const parsedBirth = parseInt(formData.birthYear);
+    const computedAge = (!isNaN(parsedBirth) && parsedBirth > 1950)
+      ? (new Date().getFullYear() - parsedBirth)
+      : (formData.age || '');
+
+    onSave({
+      ...formData,
+      age: computedAge,
+      skills: cleanedSkills
+    });
+  };
+
+  const inputCls = "w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl px-4 py-3 text-sm font-bold text-[#272E61] dark:text-white placeholder-slate-400 outline-none focus:border-[#272E61] dark:focus:border-sky-400 focus:ring-2 focus:ring-[#272E61]/10 transition-all";
+  const labelCls = "block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 pl-1";
+
+  const QUICK_SKILL_SUGGESTIONS = [
+    'Blocaje', 'Juego de Pies', 'Salidas', 'Agilidad',
+    'Comunicación', 'Posicionamiento', ' Juego Aéreo', '1 vs 1', 'Reflejos', 'Anticipación'
+  ];
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0d1430]/80 backdrop-blur-md p-4 no-print animate-in fade-in duration-200">
+      <div className={`w-full max-w-2xl rounded-[2.5rem] border ${theme.border} bg-white dark:bg-slate-800 shadow-2xl flex flex-col max-h-[92vh] overflow-hidden`}>
+        
+        {/* CABECERA */}
+        <div className="px-8 pt-7 pb-5 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
+          <h2 className="text-2xl font-black italic tracking-tighter uppercase flex items-center gap-3 text-[#272E61] dark:text-white">
+            <User className="text-[#CB3524]" size={24} />
+            {initialData ? 'Editar Portero' : 'Nuevo Portero'}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-10 h-10 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-400 hover:text-[#CB3524] flex items-center justify-center transition-colors cursor-pointer"
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        {/* PESTAÑAS DE NAVEGACIÓN DIRECTA */}
+        <div className="px-8 pt-4 border-b border-slate-100 dark:border-slate-700 grid grid-cols-3 text-center">
+          {[
+            { id: 1, label: 'Identidad' },
+            { id: 2, label: 'Físico & Liga' },
+            { id: 3, label: 'Atributos' }
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setStep(tab.id)}
+              className={`pb-3.5 text-[11px] font-black uppercase tracking-widest border-b-[3px] transition-all cursor-pointer ${
+                step === tab.id
+                  ? 'border-[#CB3524] text-[#CB3524]'
+                  : 'border-transparent text-slate-400 hover:text-[#272E61] dark:hover:text-white'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {/* CUERPO DEL MODAL */}
+        <div className="p-7 sm:p-8 overflow-y-auto flex-1 custom-scrollbar space-y-5">
+          
+          {/* PESTAÑA 1: IDENTIDAD */}
+          {step === 1 && (
+            <div className="space-y-5">
+              <div className="flex flex-col items-center">
+                <label className="w-28 h-32 rounded-[1.75rem] bg-gradient-to-b from-[#33589e] via-[#223d72] to-[#132347] border-2 border-slate-200 dark:border-slate-600 flex items-center justify-center cursor-pointer overflow-hidden relative group shadow-lg">
+                  {formData.photoUrl ? (
+                    <img
+                      src={formData.photoUrl}
+                      alt="Portero"
+                      className="w-full h-full object-cover"
+                      style={{ objectPosition: 'center 15%' }}
+                    />
+                  ) : (
+                    <User size={40} className="text-sky-200/70" />
+                  )}
+                  <div className="absolute inset-0 bg-slate-950/60 flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                    <Upload size={20} className="text-white mb-1" />
+                    <span className="text-[9px] font-black uppercase tracking-widest text-white">Subir Foto</span>
+                  </div>
+                  <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
+                <div className="sm:col-span-8">
+                  <label className={labelCls}>Nombre Completo *</label>
+                  <input
+                    type="text"
+                    name="name"
+                    value={formData.name || ''}
+                    onChange={handleChange}
+                    placeholder="Ej: Roberto Pérez Olivares"
+                    className={inputCls}
+                    required
+                  />
+                </div>
+                <div className="sm:col-span-4">
+                  <label className={labelCls}>Dorsal</label>
+                  <input
+                    type="number"
+                    name="number"
+                    value={formData.number ?? ''}
+                    onChange={handleChange}
+                    placeholder="Ej: 1"
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className={labelCls}>Año de Nacimiento</label>
+                  <input
+                    type="number"
+                    name="birthYear"
+                    value={formData.birthYear ?? ''}
+                    onChange={handleChange}
+                    placeholder="Ej: 2015"
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className={labelCls}>Nacionalidad (Ej: España o Venezuela)</label>
+                  <input
+                    type="text"
+                    name="nationality"
+                    value={formData.nationality || ''}
+                    onChange={handleChange}
+                    placeholder="España / Venezuela"
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+
+              {trainersList.length > 0 && (
+                <div className="pt-2">
+                  <label className={labelCls}>Visibilidad para Entrenadores</label>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={toggleAssignAll}
+                      className={`px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all cursor-pointer ${
+                        isAllAssigned
+                          ? 'bg-[#272E61] text-white border-[#272E61]'
+                          : 'bg-slate-50 dark:bg-slate-900 text-slate-500 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      Todos los entrenadores
+                    </button>
+                    {trainersList.map(tr => {
+                      const activeTr = !isAllAssigned && (formData.assignedTo || []).includes(tr.id);
+                      return (
+                        <button
+                          key={tr.id}
+                          type="button"
+                          onClick={() => toggleAssignTrainer(tr.id)}
+                          className={`px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all cursor-pointer ${
+                            activeTr
+                              ? 'bg-[#CB3524] text-white border-[#CB3524]'
+                              : 'bg-slate-50 dark:bg-slate-900 text-slate-500 border-slate-200 dark:border-slate-700'
+                          }`}
+                        >
+                          {tr.name || tr.username}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* PESTAÑA 2: FÍSICO & LIGA */}
+          {step === 2 && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className={labelCls}>Categoría / Equipo *</label>
+                  <select name="team" value={formData.team || ''} onChange={handleChange} className={`${inputCls} cursor-pointer`}>
+                    {TEAMS_LIST.map(t => <option key={t} value={t}>{t}</option>)}
+                    {formData.team && !TEAMS_LIST.includes(formData.team) && (
+                      <option value={formData.team}>{formData.team}</option>
+                    )}
+                  </select>
+                </div>
+                <div>
+                  <label className={labelCls}>Competición / Liga</label>
+                  <input
+                    type="text"
+                    name="league"
+                    value={formData.league || ''}
+                    onChange={handleChange}
+                    placeholder="Ej: División de Honor"
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className={labelCls}>Grupo</label>
+                  <input
+                    type="text"
+                    name="group"
+                    value={formData.group || ''}
+                    onChange={handleChange}
+                    placeholder="Ej: Grupo 1"
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className={labelCls}>Altura (Opcional)</label>
+                  <input
+                    type="text"
+                    name="height"
+                    value={formData.height || ''}
+                    onChange={handleChange}
+                    placeholder="Ej: 1.52 m"
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className={labelCls}>Pie Dominante</label>
+                  <select name="foot" value={formData.foot || 'Derecho'} onChange={handleChange} className={`${inputCls} cursor-pointer`}>
+                    <option value="Derecho">Derecho</option>
+                    <option value="Izquierdo">Izquierdo</option>
+                    <option value="Ambidiestro">Ambidiestro</option>
+                  </select>
+                </div>
+                <div>
+                  <label className={labelCls}>Mano Dominante</label>
+                  <select name="hand" value={formData.hand || 'Derecha'} onChange={handleChange} className={`${inputCls} cursor-pointer`}>
+                    <option value="Derecha">Derecha</option>
+                    <option value="Izquierda">Izquierda</option>
+                    <option value="Ambas">Ambas</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* PESTAÑA 3: ATRIBUTOS 100% PERSONALIZABLES POR EL ENTRENADOR */}
+          {step === 3 && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                  Edita libremente el nombre de cada criterio, añade los que quieras controlar o elimina (mín. 3 · máx. 8).
+                </p>
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={handleResetDefaultSkills}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-[10px] font-black uppercase tracking-wider text-slate-600 dark:text-slate-200 transition-colors cursor-pointer"
+                    title="Restablecer los 5 atributos originales"
+                  >
+                    <RotateCcw size={11} /> Por defecto
+                  </button>
+                  {currentSkills.length < 8 && (
+                    <button
+                      type="button"
+                      onClick={() => handleAddSkill('')}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#272E61] hover:bg-[#1d2452] dark:bg-sky-500 dark:hover:bg-sky-400 text-[10px] font-black uppercase tracking-wider text-white shadow-sm transition-colors cursor-pointer"
+                    >
+                      <Plus size={12} /> Añadir Atributo
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Sugerencias rápidas en 1 clic */}
+              {currentSkills.length < 8 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[9px] font-black uppercase tracking-widest text-slate-400 mr-1">Añadir rápido:</span>
+                  {QUICK_SKILL_SUGGESTIONS.map((sug) => {
+                    const cleanSug = sug.trim();
+                    const exists = currentSkills.some(s => String(s.subject || '').trim().toLowerCase() === cleanSug.toLowerCase());
+                    if (exists) return null;
+                    return (
+                      <button
+                        key={cleanSug}
+                        type="button"
+                        onClick={() => handleAddSkill(cleanSug)}
+                        className="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-[#272E61] hover:text-white dark:bg-slate-900 dark:hover:bg-sky-500 text-[9px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 transition-colors cursor-pointer"
+                      >
+                        + {cleanSug}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Lista editable de Atributos */}
+              <div className="space-y-2.5">
+                {currentSkills.map((skill, idx) => (
+                  <div
+                    key={idx}
+                    className="flex flex-wrap sm:flex-nowrap items-center gap-3 bg-slate-50 dark:bg-slate-900/90 px-4 py-3 rounded-2xl border border-slate-200/80 dark:border-slate-700 focus-within:border-[#272E61] dark:focus-within:border-sky-400 transition-colors"
+                  >
+                    {/* Campo de texto libre para renombrar el atributo */}
+                    <div className="flex items-center gap-2 w-full sm:w-44 shrink-0">
+                      <Edit2 size={12} className="text-slate-400 shrink-0" />
+                      <input
+                        type="text"
+                        value={skill.subject}
+                        maxLength={22}
+                        placeholder="Nombre atributo..."
+                        onChange={(e) => handleSkillNameChange(idx, e.target.value)}
+                        className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:border-[#272E61] dark:focus:border-sky-400 rounded-xl px-2.5 py-1.5 text-xs font-black uppercase tracking-wider text-[#272E61] dark:text-white outline-none transition-colors"
+                      />
+                    </div>
+
+                    {/* Control deslizante */}
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      value={skill.A}
+                      onChange={(e) => handleSkillScoreChange(idx, e.target.value)}
+                      className="flex-1 h-2 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-[#CB3524]"
+                    />
+
+                    {/* Nota editable también por número */}
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={skill.A}
+                      onChange={(e) => handleSkillScoreChange(idx, e.target.value)}
+                      className="w-14 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-1 text-center text-sm font-black text-[#CB3524] dark:text-rose-400 outline-none tabular-nums"
+                    />
+
+                    {/* Eliminar atributo (si hay más de 3) */}
+                    <button
+                      type="button"
+                      disabled={currentSkills.length <= 3}
+                      onClick={() => handleRemoveSkill(idx)}
+                      className="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:bg-red-500/15 hover:text-[#CB3524] disabled:opacity-25 disabled:pointer-events-none transition-colors shrink-0 cursor-pointer"
+                      title={currentSkills.length <= 3 ? "Mínimo 3 atributos para formar la telaraña" : "Eliminar atributo"}
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* PIE DEL MODAL */}
+        <div className="px-8 py-5 border-t border-slate-100 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/50 flex items-center justify-between gap-3">
+          {step > 1 ? (
+            <button
+              type="button"
+              onClick={() => setStep(step - 1)}
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-black uppercase tracking-widest text-slate-600 dark:text-slate-300 hover:text-[#272E61] transition-colors cursor-pointer"
+            >
+              <ArrowLeft size={14} /> Atrás
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-black uppercase tracking-widest text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
+            >
+              Cancelar
+            </button>
+          )}
+
+          <div className="flex items-center gap-2.5 ml-auto">
+            {step < 3 && (
+              <button
+                type="button"
+                onClick={() => setStep(step + 1)}
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-[#272E61] hover:bg-[#1e2552] text-white text-xs font-black uppercase tracking-widest shadow-md transition-all cursor-pointer"
+              >
+                Siguiente <ArrowRight size={14} />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleFinalSave}
+              className="inline-flex items-center gap-2 px-7 py-3 rounded-2xl bg-gradient-to-r from-[#CB3524] to-[#E02424] hover:from-[#b52c1d] hover:to-[#CB3524] text-white text-xs font-black uppercase tracking-widest shadow-lg shadow-[#CB3524]/25 transition-all cursor-pointer"
+            >
+              <CheckCircle2 size={15} /> Guardar
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
