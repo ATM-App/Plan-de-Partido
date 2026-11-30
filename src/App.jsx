@@ -1232,11 +1232,19 @@ const computeGkFullTrimestralStats = (gk, matches = [], todayStr = getLocalToday
 };
 
 // ==========================================
-// EXPORTADOR EXCLUSIVO DOSSIER TRIMESTRAL VISION OS (4+ PÁGINAS)
+// EXPORTADOR EXCLUSIVO DOSSIER 360° VISION OS (TRIMESTRAL Y FINAL DE TEMPORADA)
 // ==========================================
 const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = [], activeSeason = '2026/27', showNotification) => {
+  const isFinal = informe?.tipo === 'final';
   try {
-    if (showNotification) showNotification("Generando Dossier Trimestral Espectacular visionOS...", "success");
+    if (showNotification) {
+      showNotification(
+        isFinal
+          ? "Generando Informe Final de Temporada 360° visionOS..."
+          : "Generando Dossier Trimestral 360° visionOS...",
+        "success"
+      );
+    }
     const jspdfModule = await loadJsPDF();
     const doc = new jspdfModule.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
     await loadCustomFonts(doc);
@@ -1274,8 +1282,11 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     const textMuted = [100, 116, 139];
     const borderSoft = [219, 228, 243];
 
-    const trimLabel = (informe.trimestrePeriodo || '1º TRIMESTRE').toUpperCase();
+    const trimLabel = isFinal
+      ? 'TEMPORADA COMPLETA'
+      : (informe.trimestrePeriodo || '1º TRIMESTRE').toUpperCase();
     const seasonLabel = informe.trimTemporada || activeSeason || '2026/27';
+    const headerBadgeText = isFinal ? `FINAL ${seasonLabel}` : trimLabel;
     const fParts = (informe.fecha || '').split('-');
     const fechaFmt = fParts.length === 3 ? `${fParts[2]}/${fParts[1]}/${fParts[0]}` : (informe.fecha || '');
     const parsedBirth = parseInt(gk.birthYear);
@@ -1298,23 +1309,29 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
       doc.roundedRect(14, 6, 16, 16, 3.5, 3.5, 'F');
       if (atmShieldB64) doc.addImage(atmShieldB64, 'PNG', 16, 8, 12, 12);
 
-      doc.setTextColor(255, 255, 255);
+      const hdrTitle = `${isFinal ? 'INFORME FINAL' : 'INFORME TRIMESTRAL'} · ${gk.name.toUpperCase()}`;
+      let hdrSize = 14;
       doc.setFont("Roboto", "bolditalic");
-      doc.setFontSize(14);
-      doc.text(`INFORME TRIMESTRAL · ${gk.name.toUpperCase()}`, 34, 14);
+      doc.setFontSize(hdrSize);
+      while (doc.getTextWidth(hdrTitle) > 116 && hdrSize > 9.5) {
+        hdrSize -= 0.5;
+        doc.setFontSize(hdrSize);
+      }
+      doc.setTextColor(255, 255, 255);
+      doc.text(hdrTitle, 34, 14);
 
       doc.setFont("Roboto", "bold");
       doc.setFontSize(8);
       doc.setTextColor(186, 230, 253);
       doc.text(`${sectionSub.toUpperCase()}  •  ${gk.team || 'ACADEMIA'}  •  TEMP. ${seasonLabel}`, 34, 20);
 
-      // Píldora derecha Trimestre
+      // Píldora derecha Trimestre / Final Temporada
       doc.setFillColor(...redAtm);
-      doc.roundedRect(W - 52, 8.5, 38, 11, 3, 3, 'F');
+      doc.roundedRect(W - 56, 8.5, 42, 11, 3, 3, 'F');
       doc.setTextColor(255, 255, 255);
       doc.setFontSize(8);
       doc.setFont("Roboto", "bold");
-      doc.text(trimLabel, W - 33, 15.3, { align: 'center' });
+      doc.text(headerBadgeText, W - 35, 15.3, { align: 'center' });
 
       // Pie de página sutil
       doc.setDrawColor(...borderSoft);
@@ -1323,7 +1340,11 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
       doc.setTextColor(...textMuted);
       doc.setFontSize(7);
       doc.setFont("Roboto", "bold");
-      doc.text("CLUB ATLÉTICO DE MADRID · DEPARTAMENTO DE PORTEROS · DOSSIER OFICIAL", 14, H - 7.5);
+      doc.text(
+        `CLUB ATLÉTICO DE MADRID · DEPARTAMENTO DE PORTEROS · ${isFinal ? 'MEMORIA FINAL DE TEMPORADA' : 'DOSSIER OFICIAL'}`,
+        14,
+        H - 7.5
+      );
       doc.text(`PÁG. ${pageNum}`, W - 14, H - 7.5, { align: 'right' });
     };
 
@@ -1345,9 +1366,9 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     doc.setFontSize(230);
     doc.text(String(gk.number || '1'), W - 16, 175, { align: 'right' });
 
-    // NUEVA INSIGNIA DOBLE CORPORATIVA EN PORTADA (Blanco Perla + Rojo Atlético)
-    const tagLeftText = "DOSSIER 360°";
-    const tagRightText = `${trimLabel}  •  ${seasonLabel}`;
+    // INSIGNIA DOBLE CORPORATIVA EN PORTADA (Blanco Perla + Rojo Atlético)
+    const tagLeftText = isFinal ? "INFORME FINAL" : "DOSSIER 360°";
+    const tagRightText = isFinal ? `TEMPORADA ${seasonLabel}` : `${trimLabel}  •  ${seasonLabel}`;
     doc.setFont("Roboto", "bolditalic");
     doc.setFontSize(10.5);
     const leftW = doc.getTextWidth(tagLeftText) + 12;
@@ -1355,13 +1376,11 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     const rightW = doc.getTextWidth(tagRightText) + 14;
     const totalBadgeW = leftW + rightW;
 
-    // Sombra/Borde exterior cristal de la insignia
     doc.setFillColor(...redAtm);
     doc.setDrawColor(255, 255, 255);
     doc.setLineWidth(0.45);
     doc.roundedRect(16, 17, totalBadgeW, 14, 4.5, 4.5, 'FD');
 
-    // Pastilla izquierda Blanco Perla
     doc.setFillColor(255, 255, 255);
     doc.roundedRect(16.6, 17.6, leftW, 12.8, 4, 4, 'F');
 
@@ -1370,7 +1389,6 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     doc.setFontSize(10);
     doc.text(tagLeftText, 16.6 + leftW / 2, 25.4, { align: 'center' });
 
-    // Texto derecho sobre Rojo Corporativo ATM
     doc.setTextColor(255, 255, 255);
     doc.setFont("Roboto", "bolditalic");
     doc.setFontSize(11);
@@ -1401,12 +1419,17 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     doc.setFontSize(11);
     doc.text(`${formVal}/10`, 155.5, 59.2, { align: 'center' });
 
-    // Subtítulo Dorado 100% CENTRADO y con tipografía limpia sin cortes
+    // Subtítulo Dorado 100% CENTRADO
     if (typeof doc.setCharSpace === 'function') doc.setCharSpace(0);
     doc.setTextColor(251, 191, 36);
     doc.setFont("Roboto", "bolditalic");
     doc.setFontSize(12);
-    doc.text("EVALUACIÓN TRIMESTRAL DE RENDIMIENTO", W / 2, 202, { align: 'center' });
+    doc.text(
+      isFinal ? "INFORME FINAL DE TEMPORADA · BALANCE 360°" : "EVALUACIÓN TRIMESTRAL DE RENDIMIENTO",
+      W / 2,
+      202,
+      { align: 'center' }
+    );
 
     // Nombre del portero auto-escalable perfectamente centrado
     const coverName = `${gk.number ? `#${gk.number} ` : ''}${gk.name.toUpperCase()}`;
@@ -1469,7 +1492,10 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     // PÁGINA 2: CABECERA DEL PORTERO + DONUTS + TELARAÑA (RADAR)
     // =========================================================
     doc.addPage();
-    drawInteriorHeader("Radiografía Estadística y Telaraña Técnica", 2);
+    drawInteriorHeader(
+      isFinal ? "Estadísticas Totales de Temporada y Telaraña Técnica" : "Radiografía Estadística y Telaraña Técnica",
+      2
+    );
 
     // 1. CABECERA DE IDENTIDAD DEL PORTERO (VISION OS NAVY CARD)
     doc.setFillColor(...navy);
@@ -1526,7 +1552,13 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     doc.setTextColor(...textDark);
     doc.setFont("Roboto", "bold");
     doc.setFontSize(11);
-    doc.text("RENDIMIENTO ACUMULADO DE COMPETICIÓN (HASTA LA FECHA)", 20, 81);
+    doc.text(
+      isFinal
+        ? `ESTADÍSTICAS GLOBALES DE TODA LA TEMPORADA ${seasonLabel}`
+        : "RENDIMIENTO ACUMULADO DE COMPETICIÓN (HASTA LA FECHA)",
+      20,
+      81
+    );
 
     const drawTrimStatCard = (x, y, title, val, sub, hexColor, pct) => {
       doc.setFillColor(255, 255, 255);
@@ -1586,13 +1618,12 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     doc.text("TELARAÑA DE ATRIBUTOS TÉCNICOS Y PERFIL DEL PORTERO", 20, 168.5);
 
     const radarBoxY = 173;
-    const radarBoxH = 102; // Amplio margen hasta y=275 sin pisar nada
+    const radarBoxH = 102;
 
     if (radarB64) {
       doc.addImage(radarB64, 'PNG', 14, radarBoxY, 108, radarBoxH);
     }
 
-    // Panel derecho con barras de los 5 atributos + Media Técnica bien separada abajo
     doc.setFillColor(255, 255, 255);
     doc.setDrawColor(...borderSoft);
     doc.roundedRect(126, radarBoxY, 70, radarBoxH, 4, 4, 'FD');
@@ -1617,7 +1648,6 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
       doc.setFont("Roboto", "bolditalic");
       doc.text(`${val}/100`, 190, skY, { align: 'right' });
 
-      // Barra de progreso con separación limpia
       doc.setFillColor(226, 232, 240);
       doc.roundedRect(132, skY + 2, 58, 3.2, 1.5, 1.5, 'F');
       if (val > 0) {
@@ -1627,7 +1657,6 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
       skY += 12.2;
     });
 
-    // Línea divisoria y Píldora MEDIA TÉCNICA GLOBAL en la base sin tapar Anticipación
     doc.setDrawColor(...borderSoft);
     doc.line(132, radarBoxY + 81.5, 190, radarBoxY + 81.5);
 
@@ -1640,14 +1669,17 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     doc.text(`MEDIA TÉCNICA GLOBAL: ${avgSkill}/100`, 161, radarBoxY + 92.3, { align: 'center' });
 
     // =========================================================
-    // PÁGINA 3: DECISIÓN TÉCNICA Y BALANCE EJECUTIVO TRIMESTRAL
+    // PÁGINA 3: DECISIÓN TÉCNICA Y BALANCE EJECUTIVO
     // =========================================================
     doc.addPage();
-    drawInteriorHeader("Decisión Técnica y Balance Ejecutivo Trimestral", 3);
+    drawInteriorHeader(
+      isFinal ? "Conclusiones y Balance Ejecutivo de Temporada" : "Decisión Técnica y Balance Ejecutivo Trimestral",
+      3
+    );
 
     let y3 = 36;
 
-    // 1. DECISIÓN TÉCNICA ACTUAL (SIN PLAN DE PARTIDO INDIVIDUAL)
+    // 1. DECISIÓN TÉCNICA
     doc.setFillColor(...navy);
     doc.roundedRect(14, y3, W - 28, 28, 4, 4, 'F');
     doc.setFillColor(...redAtm);
@@ -1656,7 +1688,11 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     doc.setTextColor(252, 165, 165);
     doc.setFont("Roboto", "bold");
     doc.setFontSize(8);
-    doc.text("DECISIÓN Y RECOMENDACIÓN TÉCNICA ACTUAL", 23, y3 + 7.5);
+    doc.text(
+      isFinal ? "VALORACIÓN Y RECOMENDACIÓN TÉCNICA DE CIERRE DE TEMPORADA" : "DECISIÓN Y RECOMENDACIÓN TÉCNICA ACTUAL",
+      23,
+      y3 + 7.5
+    );
 
     doc.setTextColor(255, 255, 255);
     doc.setFont("Roboto", "bolditalic");
@@ -1667,19 +1703,23 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     doc.setFontSize(8.5);
     doc.setTextColor(226, 232, 240);
     const decReasonLines = doc.splitTextToSize(
-      String(gk.technicalDecision?.reason || 'Evaluación continua según rendimiento semanal.'),
+      String(gk.technicalDecision?.reason || 'Evaluación continua según rendimiento en competición.'),
       W - 42
     ).slice(0, 2);
     doc.text(decReasonLines, 23, y3 + 21);
     y3 += 36;
 
-    // 2. VALORACIÓN DE EVOLUCIÓN EN EL TRIMESTRE (4 PILARES DE 1 A 5)
+    // 2. VALORACIÓN EJECUTIVA (4 PILARES DE 1 A 5)
     doc.setFillColor(...redAtm);
     doc.roundedRect(14, y3, 3.5, 6.5, 1, 1, 'F');
     doc.setTextColor(...textDark);
     doc.setFont("Roboto", "bold");
     doc.setFontSize(11);
-    doc.text(`VALORACIÓN EJECUTIVA DEL ${trimLabel}`, 20, y3 + 5);
+    doc.text(
+      isFinal ? `VALORACIÓN EJECUTIVA DE LA TEMPORADA ${seasonLabel}` : `VALORACIÓN EJECUTIVA DEL ${trimLabel}`,
+      20,
+      y3 + 5
+    );
     y3 += 10;
 
     const pilares = [
@@ -1709,7 +1749,7 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     });
     y3 += 31;
 
-    // 3. BLOQUES CUALITATIVOS AMPLIOS DEL TRIMESTRE
+    // 3. BLOQUES CUALITATIVOS AMPLIOS
     const drawTrimTextBlock = (title, content) => {
       const textVal = (content && String(content).trim() !== '')
         ? String(content).trim()
@@ -1738,11 +1778,26 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
       y3 += boxH + 6;
     };
 
-    drawTrimTextBlock("1. Evolución Global y Logros Consolidados en el Trimestre", informe.trimEvolucion);
-    drawTrimTextBlock("2. Aspectos Prioritarios a Potenciar", informe.trimAspectosMejora);
-    drawTrimTextBlock("3. Hoja de Ruta y Objetivos para el Próximo Trimestre", informe.trimObjetivosProx);
+    drawTrimTextBlock(
+      isFinal
+        ? "1. Balance Global y Logros Consolidados en la Temporada"
+        : "1. Evolución Global y Logros Consolidados en el Trimestre",
+      informe.trimEvolucion
+    );
+    drawTrimTextBlock(
+      isFinal
+        ? "2. Aspectos Prioritarios a Consolidar"
+        : "2. Aspectos Prioritarios a Potenciar",
+      informe.trimAspectosMejora
+    );
+    drawTrimTextBlock(
+      isFinal
+        ? "3. Proyección y Objetivos para la Próxima Temporada"
+        : "3. Hoja de Ruta y Objetivos para el Próximo Trimestre",
+      informe.trimObjetivosProx
+    );
 
-    // Sello Veredicto Global Trimestral
+    // Sello Veredicto Global
     const veredicto = (informe.valoracionGeneral || 'ALTA').toUpperCase();
     const verColor = veredicto === 'EXCEPCIONAL' ? [16, 185, 129] : veredicto === 'ALTA' ? [39, 46, 97] : veredicto === 'BAJA' ? [203, 53, 36] : [234, 179, 8];
     if (y3 < H - 28) {
@@ -1751,15 +1806,25 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
       doc.setTextColor(255, 255, 255);
       doc.setFont("Roboto", "bolditalic");
       doc.setFontSize(11);
-      doc.text(`CALIFICACIÓN GLOBAL DEL TRIMESTRE:  ${veredicto}`, W / 2, y3 + 10.8, { align: 'center' });
+      doc.text(
+        isFinal
+          ? `CALIFICACIÓN FINAL DE LA TEMPORADA:  ${veredicto}`
+          : `CALIFICACIÓN GLOBAL DEL TRIMESTRE:  ${veredicto}`,
+        W / 2,
+        y3 + 10.8,
+        { align: 'center' }
+      );
     }
 
     // =========================================================
-    // PÁGINA 4+: HISTORIAL COMPLETO DE PARTIDOS DEL PORTERO
+    // PÁGINA 4+: HISTORIAL COMPLETO DE PARTIDOS DE LA TEMPORADA
     // =========================================================
     let currentPageNum = 4;
     doc.addPage();
-    drawInteriorHeader("Registro Oficial de Partidos y Actuaciones", currentPageNum);
+    drawInteriorHeader(
+      isFinal ? "Historial Completo de Partidos de la Temporada" : "Registro Oficial de Partidos y Actuaciones",
+      currentPageNum
+    );
 
     const drawMatchesTableHeader = (startY) => {
       doc.setFillColor(...navy);
@@ -1782,7 +1847,13 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     doc.setTextColor(...textDark);
     doc.setFont("Roboto", "bolditalic");
     doc.setFontSize(13);
-    doc.text(`HISTORIAL COMPLETO DE PARTIDOS (${st.gkMatchesAll.length} CONVOCATORIAS)`, 21.5, 38);
+    doc.text(
+      isFinal
+        ? `PARTIDOS DISPUTADOS EN LA TEMPORADA ${seasonLabel} (${st.gkMatchesAll.length} CONVOCATORIAS)`
+        : `HISTORIAL COMPLETO DE PARTIDOS (${st.gkMatchesAll.length} CONVOCATORIAS)`,
+      21.5,
+      38
+    );
 
     let tY = drawMatchesTableHeader(43);
 
@@ -1867,17 +1938,24 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
       });
     }
 
-    const cleanQuarter = trimLabel.replace(/\s+/g, '_').replace(/[^\w]/g, '');
-    doc.save(`INFORME_TRIMESTRAL_${cleanQuarter}_${gk.name.replace(/\s+/g, '_').toUpperCase()}.pdf`);
-    if (showNotification) showNotification("Informe Trimestral exportado con éxito", "success");
+    const cleanTag = isFinal
+      ? `TEMPORADA_${seasonLabel.replace(/[^0-9a-zA-Z]/g, '-')}`
+      : trimLabel.replace(/\s+/g, '_').replace(/[^\w]/g, '');
+    doc.save(`INFORME_${isFinal ? 'FINAL' : 'TRIMESTRAL'}_${cleanTag}_${gk.name.replace(/\s+/g, '_').toUpperCase()}.pdf`);
+    if (showNotification) {
+      showNotification(
+        isFinal ? "Informe Final de Temporada exportado con éxito" : "Informe Trimestral exportado con éxito",
+        "success"
+      );
+    }
   } catch (err) {
-    console.error("Error generando Informe Trimestral PDF:", err);
-    if (showNotification) showNotification("Error al generar el PDF Trimestral", "error");
+    console.error("Error generando Dossier 360° PDF:", err);
+    if (showNotification) showNotification("Error al generar el PDF", "error");
   }
 };
 
 const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotification, matches = [], rivals = [], activeSeason = '2026/27') => {
-  if (informe?.tipo === 'trimestral') {
+  if (informe?.tipo === 'trimestral' || informe?.tipo === 'final') {
     return exportarInformeTrimestralPDF(gk, informe, matches, rivals, activeSeason, showNotification);
   }
   try {
@@ -9208,6 +9286,7 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
 
   const REPORT_TYPES_META = [
     { id: 'trimestral', label: 'Trimestral 360°', fullLabel: 'Dossier Trimestral Integral', badge: 'bg-cyan-500/25 text-cyan-200 border-cyan-300/40' },
+    { id: 'final', label: 'Final Temp. 360°', fullLabel: 'Informe Final de Temporada', badge: 'bg-amber-400/25 text-amber-200 border-amber-300/45' },
     { id: 'partido', label: 'Partido', fullLabel: 'Informe de Partido', badge: 'bg-sky-500/20 text-sky-300 border-sky-400/30' },
     { id: 'semestral', label: 'Semestral', fullLabel: 'Evaluación Semestral', badge: 'bg-indigo-500/20 text-indigo-300 border-indigo-400/30' },
     { id: 'torneo', label: 'Torneo', fullLabel: 'Informe de Torneo', badge: 'bg-amber-500/20 text-amber-300 border-amber-400/30' },
@@ -9527,9 +9606,11 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                 const fParts = (rep.fecha || '').split('-');
                 const fStr = fParts.length === 3 ? `${fParts[2]}/${fParts[1]}/${fParts[0]}` : rep.fecha;
                 const meta = REPORT_TYPES_META.find(m => m.id === rep.tipo) || REPORT_TYPES_META[0];
-                const contextSub = rep.tipo === 'trimestral'
-                  ? `${rep.trimestrePeriodo || '1º Trimestre'} · Temp. ${rep.trimTemporada || activeSeason}`
-                  : rep.tipo === 'torneo' && rep.titulo
+                const contextSub = rep.tipo === 'final'
+                  ? `Temporada Completa · ${rep.trimTemporada || activeSeason}`
+                  : rep.tipo === 'trimestral'
+                    ? `${rep.trimestrePeriodo || '1º Trimestre'} · Temp. ${rep.trimTemporada || activeSeason}`
+                    : rep.tipo === 'torneo' && rep.titulo
                     ? rep.titulo
                     : rep.tipo === 'partido' && rep.rival
                       ? `vs ${rep.rival}`
@@ -9639,7 +9720,7 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                 <label className="block text-[10px] font-black uppercase tracking-widest text-sky-300 mb-2.5">
                   1. Modalidad de Informe
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2">
                   {REPORT_TYPES_META.map(t => (
                     <button
                       key={t.id}
@@ -9707,34 +9788,46 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
             <div className="space-y-8 pb-10">
 
               {/* ============================================================== */}
-              {/* INFORME TRIMESTRAL INTEGRAL 360° (AUTO-SINCRONIZADO VISION OS) */}
+              {/* DOSSIER 360° (TRIMESTRAL Y FINAL DE TEMPORADA COMPLETA)        */}
               {/* ============================================================== */}
-              {tipoInforme === 'trimestral' && (() => {
+              {(tipoInforme === 'trimestral' || tipoInforme === 'final') && (() => {
+                const isFinalMode = tipoInforme === 'final';
                 const liveTrimStats = selectedGkPreview ? computeGkFullTrimestralStats(selectedGkPreview, matches) : null;
                 const gkSkills = (selectedGkPreview?.skills && selectedGkPreview.skills.length > 0) ? selectedGkPreview.skills : DUMMY_GOALKEEPER.skills;
 
                 return (
                   <div className="space-y-8 animate-in fade-in slide-in-from-bottom-3">
-                    {/* Configuración del Trimestre */}
+                    {/* Configuración del Periodo (Trimestre vs Temporada Completa) */}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                       <div>
-                        <label className={labelClass}>Trimestre Evaluado *</label>
-                        <div className="grid grid-cols-3 gap-2">
-                          {['1º Trimestre', '2º Trimestre', '3º Trimestre'].map((q) => (
-                            <button
-                              key={q}
-                              type="button"
-                              onClick={() => setFormData(prev => ({ ...prev, trimestrePeriodo: q }))}
-                              className={`py-3 px-2 rounded-2xl text-[11px] font-black uppercase tracking-wider border transition-all cursor-pointer ${
-                                formData.trimestrePeriodo === q
-                                  ? 'bg-[#272E61] dark:bg-sky-500 text-white border-blue-400/40 shadow-md'
-                                  : 'bg-white/85 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/10 hover:border-sky-400'
-                              }`}
-                            >
-                              {q.replace(' Trimestre', ' Trim.')}
-                            </button>
-                          ))}
-                        </div>
+                        <label className={labelClass}>
+                          {isFinalMode ? 'Alcance del Dossier' : 'Trimestre Evaluado *'}
+                        </label>
+                        {isFinalMode ? (
+                          <div className="h-[46px] px-4 rounded-2xl bg-gradient-to-r from-[#272E61] to-[#234194] text-white border border-amber-300/40 flex items-center gap-2.5 shadow-md">
+                            <Trophy size={16} className="text-amber-300 shrink-0" />
+                            <span className="text-xs font-black uppercase tracking-wider truncate">
+                              Temporada Completa 360°
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-3 gap-2">
+                            {['1º Trimestre', '2º Trimestre', '3º Trimestre'].map((q) => (
+                              <button
+                                key={q}
+                                type="button"
+                                onClick={() => setFormData(prev => ({ ...prev, trimestrePeriodo: q }))}
+                                className={`py-3 px-2 rounded-2xl text-[11px] font-black uppercase tracking-wider border transition-all cursor-pointer ${
+                                  formData.trimestrePeriodo === q
+                                    ? 'bg-[#272E61] dark:bg-sky-500 text-white border-blue-400/40 shadow-md'
+                                    : 'bg-white/85 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/10 hover:border-sky-400'
+                                }`}
+                              >
+                                {q.replace(' Trimestre', ' Trim.')}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                       <div>
                         <label className={labelClass}>Temporada</label>
@@ -9776,7 +9869,7 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                             </div>
                             <div>
                               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/35 text-[9px] font-black uppercase tracking-widest text-emerald-300 mb-1.5">
-                                <Zap size={10} /> Datos Sincronizados Automáticamente en el PDF
+                                <Zap size={10} /> {isFinalMode ? 'Resumen Anual Completo Sincronizado en el PDF' : 'Datos Sincronizados Automáticamente en el PDF'}
                               </span>
                               <h4 className="text-lg sm:text-xl font-black italic uppercase tracking-tight text-white">
                                 {selectedGkPreview.number ? `#${selectedGkPreview.number} · ` : ''}{selectedGkPreview.name}
@@ -9814,7 +9907,6 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
 
                         {/* Telaraña en Vivo + Resumen de Partidos Incluidos */}
                         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center pt-2">
-                          {/* Telaraña (Radar) */}
                           <div className="lg:col-span-5 h-[220px] rounded-2xl bg-black/20 border border-white/10 p-3 flex flex-col">
                             <span className="text-[9px] font-black uppercase tracking-widest text-sky-200 text-center">
                               Telaraña Técnica Incluida
@@ -9831,12 +9923,11 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                             </div>
                           </div>
 
-                          {/* Previsualización de la Tabla de Partidos (Titular / Suplente / Minutos) */}
                           <div className="lg:col-span-7 rounded-2xl bg-black/20 border border-white/10 p-4">
                             <div className="flex items-center justify-between mb-3">
                               <span className="text-[10px] font-black uppercase tracking-widest text-white flex items-center gap-1.5">
                                 <CalendarDays size={13} className="text-sky-300" />
-                                Historial de Partidos Incluido ({liveTrimStats.gkMatchesAll.length})
+                                {isFinalMode ? `Todos los Partidos de la Temporada (${liveTrimStats.gkMatchesAll.length})` : `Historial de Partidos Incluido (${liveTrimStats.gkMatchesAll.length})`}
                               </span>
                               <span className="text-[9px] font-bold text-blue-200/80">
                                 Convocatorias: {liveTrimStats.callUps}/{liveTrimStats.teamMatches}
@@ -9878,14 +9969,16 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                     ) : (
                       <div className="p-6 rounded-2xl bg-sky-500/10 border border-sky-400/25 text-center">
                         <p className="text-xs font-extrabold uppercase tracking-wider text-[#272E61] dark:text-sky-200">
-                          👆 Selecciona arriba al portero para cargar al instante todos sus partidos, minutos, porterías a cero y telaraña técnica
+                          👆 Selecciona arriba al portero para cargar al instante toda su información de la temporada
                         </p>
                       </div>
                     )}
 
-                    {/* Valoración Ejecutiva del Trimestre (1 a 5) */}
+                    {/* Valoración Ejecutiva (1 a 5) */}
                     <div>
-                      <h3 className={sectionTitleClass}>📊 Valoración Ejecutiva del Trimestre (1 a 5)</h3>
+                      <h3 className={sectionTitleClass}>
+                        📊 {isFinalMode ? 'Valoración Ejecutiva de Toda la Temporada (1 a 5)' : 'Valoración Ejecutiva del Trimestre (1 a 5)'}
+                      </h3>
                       <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-3">
                         {renderColoredRadioGroup('trimValTecnica', 'Evolución Técnica Global')}
                         {renderColoredRadioGroup('trimValTactica', 'Madurez Táctica y Toma de Decisión')}
@@ -9894,49 +9987,59 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                       </div>
                     </div>
 
-                    {/* Conclusiones y Hoja de Ruta Trimestral */}
+                    {/* Conclusiones y Hoja de Ruta */}
                     <div>
-                      <h3 className={sectionTitleClass}>📝 Balance Cualitativo y Hoja de Ruta</h3>
+                      <h3 className={sectionTitleClass}>
+                        📝 {isFinalMode ? 'Balance Final de Temporada y Proyección' : 'Balance Cualitativo y Hoja de Ruta'}
+                      </h3>
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                         <div>
-                          <label className={labelClass}>Evolución y Logros del Trimestre</label>
+                          <label className={labelClass}>
+                            {isFinalMode ? 'Balance Global y Logros de la Temporada' : 'Evolución y Logros del Trimestre'}
+                          </label>
                           <textarea
                             name="trimEvolucion"
                             value={formData.trimEvolucion}
                             onChange={handleChange}
                             rows="4"
                             className={`${inputClass} resize-y`}
-                            placeholder="Aspectos consolidados, crecimiento competitivo, respuesta en partidos..."
+                            placeholder={isFinalMode ? "Resumen del año completo, evolución desde inicio de temporada..." : "Aspectos consolidados, crecimiento competitivo, respuesta en partidos..."}
                           />
                         </div>
                         <div>
-                          <label className={labelClass}>Aspectos Prioritarios de Mejora</label>
+                          <label className={labelClass}>
+                            {isFinalMode ? 'Aspectos Prioritarios a Consolidar' : 'Aspectos Prioritarios de Mejora'}
+                          </label>
                           <textarea
                             name="trimAspectosMejora"
                             value={formData.trimAspectosMejora}
                             onChange={handleChange}
                             rows="4"
                             className={`${inputClass} resize-y`}
-                            placeholder="Detalles técnicos, tácticos o de concentración a corregir..."
+                            placeholder="Detalles técnicos, tácticos o de concentración a reforzar..."
                           />
                         </div>
                         <div>
-                          <label className={labelClass}>Objetivos Próximo Trimestre</label>
+                          <label className={labelClass}>
+                            {isFinalMode ? 'Proyección y Objetivos Próxima Temporada' : 'Objetivos Próximo Trimestre'}
+                          </label>
                           <textarea
                             name="trimObjetivosProx"
                             value={formData.trimObjetivosProx}
                             onChange={handleChange}
                             rows="4"
                             className={`${inputClass} resize-y`}
-                            placeholder="Metas concretas marcadas para el siguiente bloque trimestral..."
+                            placeholder={isFinalMode ? "Recomendación de etapa y metas para el próximo curso..." : "Metas concretas marcadas para el siguiente bloque trimestral..."}
                           />
                         </div>
                       </div>
                     </div>
 
-                    {/* Calificación Global del Trimestre */}
+                    {/* Calificación Global */}
                     <div>
-                      <label className={labelClass}>Calificación Global del Trimestre</label>
+                      <label className={labelClass}>
+                        {isFinalMode ? 'Calificación Final de la Temporada' : 'Calificación Global del Trimestre'}
+                      </label>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-1">
                         {['BAJA', 'MEDIA', 'ALTA', 'EXCEPCIONAL'].map((nivel) => (
                           <button
