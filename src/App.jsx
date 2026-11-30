@@ -100,6 +100,87 @@ const formatDate = (dateStr) => {
   return `${d}/${m}/${y}`;
 };
 
+const getLocalTodayStr = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
+
+// Detecta al instante si un partido ya se disputó (fecha pasada o ya tiene marcador/minutos cargados hoy)
+const isMatchPlayed = (m, todayStr = getLocalTodayStr()) => {
+  if (!m || !m.date) return false;
+  if (m.date < todayStr) return true;
+  if (m.date > todayStr) return false;
+  const hasScore = String(m.goalsMyTeam ?? '').trim() !== '' && String(m.goalsRival ?? '').trim() !== '';
+  const hasMins = Object.values(m.gkMinutes || {}).some(v => parseInt(v) > 0);
+  return hasScore || hasMins;
+};
+
+// Calcula con precisión los goles encajados por un portero en un partido
+const resolveGkGoalsInMatch = (m, gkId) => {
+  if (!m || !gkId) return 0;
+  if (m.gkGoalsConceded && m.gkGoalsConceded[gkId] !== undefined && String(m.gkGoalsConceded[gkId]).trim() !== '') {
+    return parseInt(m.gkGoalsConceded[gkId]) || 0;
+  }
+  const jugaron = (m.goalkeeperIds || []).filter(id => parseInt(m.gkMinutes?.[id]) > 0);
+  if (jugaron.length === 1 && jugaron[0] === gkId) {
+    return parseInt(m.goalsRival) || 0;
+  }
+  if (jugaron.length > 1 && jugaron.includes(gkId) && String(m.goalsRival ?? '').trim() !== '') {
+    const others = jugaron.filter(id => id !== gkId);
+    const allOthersExplicit = others.every(
+      id => m.gkGoalsConceded && m.gkGoalsConceded[id] !== undefined && String(m.gkGoalsConceded[id]).trim() !== ''
+    );
+    if (allOthersExplicit) {
+      const othersSum = others.reduce((acc, id) => acc + (parseInt(m.gkGoalsConceded[id]) || 0), 0);
+      return Math.max(0, (parseInt(m.goalsRival) || 0) - othersSum);
+    }
+  }
+  return 0;
+};
+
+// Bandera Vectorial SVG (se ve nítida en iPad, tablets Android y ordenadores)
+const NationalityFlag = ({ nationality }) => {
+  const norm = String(nationality || '').toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+
+  // Venezuela (Amarillo, Azul con arco de 8 estrellas y Rojo)
+  if (norm.includes('venez') || norm === 'ven' || norm === 've' || norm === 'vzla') {
+    const stars = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => {
+      const rad = (Math.PI * (22 + k * (136 / 7))) / 180;
+      return {
+        cx: (12 - 4.5 * Math.cos(rad)).toFixed(2),
+        cy: (10.25 - 3.35 * Math.sin(rad)).toFixed(2)
+      };
+    });
+    return (
+      <svg className="w-[18px] h-[12px] rounded-[2px] shrink-0 shadow-sm ring-1 ring-white/20" viewBox="0 0 24 16" aria-label="Venezuela">
+        <rect width="24" height="5.34" y="0" fill="#FFCC00" />
+        <rect width="24" height="5.33" y="5.33" fill="#00247D" />
+        <rect width="24" height="5.34" y="10.66" fill="#CF142B" />
+        {stars.map((st, idx) => (
+          <circle key={idx} cx={st.cx} cy={st.cy} r="0.62" fill="#FFFFFF" />
+        ))}
+      </svg>
+    );
+  }
+
+  // España (por defecto si está vacío o pone España / ESP)
+  if (!norm || norm.includes('espan') || norm === 'esp' || norm === 'es' || norm.includes('spain')) {
+    return (
+      <svg className="w-[18px] h-[12px] rounded-[2px] shrink-0 shadow-sm ring-1 ring-white/20" viewBox="0 0 24 16" aria-label="España">
+        <rect width="24" height="4" y="0" fill="#C60B1E" />
+        <rect width="24" height="8" y="4" fill="#FFC400" />
+        <rect width="24" height="4" y="12" fill="#C60B1E" />
+      </svg>
+    );
+  }
+
+  return (
+    <span className="text-[10px] font-black uppercase px-1.5 py-0.5 rounded bg-white/15 text-white">
+      {String(nationality).trim().substring(0, 3)}
+    </span>
+  );
+};
+
 // --- SISTEMA CLUB MATRIZ + LETRA DE EQUIPO POR PARTIDO ---
 const parseClubAndLetter = (rawName = '', rawCategory = '') => {
   let name = String(rawName || '').trim();
@@ -3635,6 +3716,13 @@ function LockerPlanModal({ gk, onClose, theme, darkMode }) {
 // ==========================================
 function ModuleInicio({ gks, matches, rivals, theme, setModule, onSelectGk, darkMode, onEditMatch, onDeleteMatch, isDataLoading, currentUserData, role, showNotification }) {
   const [isQuickCloseOpen, setIsQuickCloseOpen] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  // Reloj interno cada 60s para activar automáticamente el Cierre Exprés exactamente 2h después del inicio del partido
+  useEffect(() => {
+    const iv = setInterval(() => setNowTick(Date.now()), 60000);
+    return () => clearInterval(iv);
+  }, []);
 
   const parseSafeDate = (d, t) => {
     if (!d) return 0;
@@ -3644,20 +3732,30 @@ function ModuleInicio({ gks, matches, rivals, theme, setModule, onSelectGk, dark
   };
 
   const normalizeStr = (str) => (str || '').toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getLocalTodayStr();
 
   const upcomingMatches = [...matches]
-    .filter(m => m.date >= todayStr)
+    .filter(m => !isMatchPlayed(m, todayStr))
     .sort((a, b) => parseSafeDate(a.date, a.time) - parseSafeDate(b.date, b.time));
 
-  // Detección inteligente de partidos pasados sin marcador o sin minutos de portero registrados
+  // Detección inteligente: partidos de días pasados O partidos de hoy cuando han pasado 2 horas desde su hora de inicio (ej: 10:00 -> 12:00)
   const pendingClosureMatches = useMemo(() => {
     const teamOrder = ["ALEVÍN A", "BENJAMÍN A", "BENJAMÍN B", "PREBENJAMÍN A"];
+    const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
+
     return [...matches]
       .filter(m => {
-        if (!m.date || m.date >= todayStr) return false;
+        if (!m.date || m.date > todayStr) return false;
         const hasScore = String(m.goalsMyTeam ?? '').trim() !== '' && String(m.goalsRival ?? '').trim() !== '';
         const hasGkMinutes = (m.goalkeeperIds || []).some(id => parseInt(m.gkMinutes?.[id]) > 0);
+
+        if (m.date === todayStr) {
+          const kickOffMs = m.time ? parseSafeDate(m.date, m.time) : 0;
+          const twoHoursElapsed = kickOffMs > 0 && nowTick >= (kickOffMs + TWO_HOURS_MS);
+          // En el día de hoy sale a las +2h del inicio (o antes si ya se empezó a rellenar el marcador parcial)
+          if (!twoHoursElapsed && !hasScore && !hasGkMinutes) return false;
+        }
+
         return !hasScore || !hasGkMinutes;
       })
       .sort((a, b) => {
@@ -3666,7 +3764,7 @@ function ModuleInicio({ gks, matches, rivals, theme, setModule, onSelectGk, dark
         const idxB = teamOrder.indexOf((b.myTeam || '').toUpperCase());
         return (idxA === -1 ? 99 : idxA) - (idxB === -1 ? 99 : idxB);
       });
-  }, [matches, todayStr]);
+  }, [matches, todayStr, nowTick]);
 
   const [weatherData, setWeatherData] = useState({
     temp: '--',
@@ -3772,8 +3870,8 @@ function ModuleInicio({ gks, matches, rivals, theme, setModule, onSelectGk, dark
   const daysToNextMatch = nextMatchDate ? (nextMatchDate - new Date()) / (1000 * 60 * 60 * 24) : 999;
   const isGameday = daysToNextMatch <= 7;
 
-  // --- CÁLCULO AUTOMÁTICO: MURO ATLÉTICO (KPIs Globales del Departamento) ---
-  const pastMatchesAll = matches.filter(m => m.date < todayStr);
+  // --- CÁLCULO AUTOMÁTICO AL INSTANTE: MURO ATLÉTICO (KPIs Globales del Departamento) ---
+  const pastMatchesAll = matches.filter(m => isMatchPlayed(m, todayStr));
   let totalCleanSheets = 0;
   let totalAppearances = 0;
   let totalGoalsConceded = 0;
@@ -3784,7 +3882,7 @@ function ModuleInicio({ gks, matches, rivals, theme, setModule, onSelectGk, dark
   pastMatchesAll.forEach(m => {
     const gkIds = m.goalkeeperIds || [];
     const playedGkIds = gkIds.filter(id => parseInt(m.gkMinutes?.[id]) > 0);
-    const hasTeamScore = m.goalsRival !== undefined && m.goalsRival !== '';
+    const hasTeamScore = String(m.goalsRival ?? '').trim() !== '';
 
     if (playedGkIds.length > 0 || hasTeamScore) {
       totalMatchesWithData += 1;
@@ -3793,12 +3891,7 @@ function ModuleInicio({ gks, matches, rivals, theme, setModule, onSelectGk, dark
     if (playedGkIds.length > 0) {
       playedGkIds.forEach(gkId => {
         totalAppearances += 1;
-        let gEnc = 0;
-        if (m.gkGoalsConceded && m.gkGoalsConceded[gkId] !== undefined && m.gkGoalsConceded[gkId] !== '') {
-          gEnc = parseInt(m.gkGoalsConceded[gkId]) || 0;
-        } else if (playedGkIds.length === 1) {
-          gEnc = parseInt(m.goalsRival) || 0;
-        }
+        const gEnc = resolveGkGoalsInMatch(m, gkId);
         totalGoalsConceded += gEnc;
         if (gEnc === 0) totalCleanSheets += 1;
 
@@ -4258,16 +4351,19 @@ function ModuleInicio({ gks, matches, rivals, theme, setModule, onSelectGk, dark
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
           {TEAMS_LIST.map((teamName) => {
             const teamMatches = matches.filter(m => normalizeStr(m.myTeam) === normalizeStr(teamName));
+            const todayPlayedM = [...teamMatches]
+              .filter(m => m.date === todayStr && isMatchPlayed(m, todayStr))
+              .sort((a, b) => parseSafeDate(b.date, b.time) - parseSafeDate(a.date, a.time))[0];
             const nextM = [...teamMatches]
-              .filter(m => m.date >= todayStr)
+              .filter(m => !isMatchPlayed(m, todayStr))
               .sort((a, b) => parseSafeDate(a.date, a.time) - parseSafeDate(b.date, b.time))[0];
             const lastM = [...teamMatches]
-              .filter(m => m.date < todayStr)
+              .filter(m => isMatchPlayed(m, todayStr))
               .sort((a, b) => parseSafeDate(b.date, b.time) - parseSafeDate(a.date, a.time))[0];
 
-            const targetMatch = nextM || lastM || null;
-            const isNext = Boolean(nextM);
-            const isToday = isNext && targetMatch?.date === todayStr;
+            const targetMatch = todayPlayedM || nextM || lastM || null;
+            const isNext = !todayPlayedM && Boolean(nextM);
+            const isToday = Boolean(targetMatch?.date === todayStr && isNext);
             const rivalObj = targetMatch ? rivals.find(r => r.id === targetMatch.rivalId) : null;
             const convocados = targetMatch ? gks.filter(gk => targetMatch.goalkeeperIds?.includes(gk.id)) : [];
 
@@ -4945,7 +5041,7 @@ function InicioAnalyticsSection({ gks = [], matches = [], theme, onSelectGk }) {
   const [evoFilter, setEvoFilter] = useState('Todos');
 
   const normalizeStr = (str) => (str || '').toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getLocalTodayStr();
 
   const formatShortName = (fullName = '') => {
     const parts = String(fullName).trim().split(/\s+/).filter(Boolean);
@@ -5506,14 +5602,14 @@ function InicioAnalyticsSection({ gks = [], matches = [], theme, onSelectGk }) {
 // TARJETA SCOUTING VISION OS CON MINI RADAR
 // ==========================================
 function GkScoutingCard({ gk, matches = [], role, onSelect, onEdit, onDelete }) {
-  // 1. Cálculo automático y exacto desde el calendario de partidos
-  const todayStr = new Date().toISOString().split('T')[0];
+  // 1. Cálculo automático e instantáneo desde el calendario (incluye partidos jugados hoy mismo)
+  const todayStr = getLocalTodayStr();
   const normalizeStr = (str) => (str || '').toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
   const gkTeamNorm = normalizeStr(gk.team);
 
-  const pastTeamMatches = matches.filter(m => normalizeStr(m.myTeam) === gkTeamNorm && m.date < todayStr);
-  const hasDynamicMatches = pastTeamMatches.length > 0;
-  const pastGkMatches = pastTeamMatches.filter(m => m.goalkeeperIds?.includes(gk.id));
+  const pastTeamMatches = matches.filter(m => normalizeStr(m.myTeam) === gkTeamNorm && isMatchPlayed(m, todayStr));
+  const pastGkMatches = matches.filter(m => m.goalkeeperIds?.includes(gk.id) && isMatchPlayed(m, todayStr));
+  const hasDynamicMatches = pastTeamMatches.length > 0 || pastGkMatches.length > 0;
 
   let dMins = 0, dGoals = 0, dCleanSheets = 0;
 
@@ -5521,17 +5617,7 @@ function GkScoutingCard({ gk, matches = [], role, onSelect, onEdit, onDelete }) 
     const minsJugados = parseInt(m.gkMinutes?.[gk.id]);
     if (!isNaN(minsJugados) && minsJugados > 0) {
       dMins += minsJugados;
-
-      let golesEncajados = 0;
-      if (m.gkGoalsConceded && m.gkGoalsConceded[gk.id] !== undefined && m.gkGoalsConceded[gk.id] !== '') {
-        golesEncajados = parseInt(m.gkGoalsConceded[gk.id]) || 0;
-      } else {
-        const jugaron = (m.goalkeeperIds || []).filter(id => parseInt(m.gkMinutes?.[id]) > 0);
-        if (jugaron.length === 1 && jugaron.includes(gk.id)) {
-          golesEncajados = parseInt(m.goalsRival) || 0;
-        }
-      }
-
+      const golesEncajados = resolveGkGoalsInMatch(m, gk.id);
       dGoals += golesEncajados;
       if (golesEncajados === 0) dCleanSheets += 1;
     }
@@ -5605,18 +5691,8 @@ function GkScoutingCard({ gk, matches = [], role, onSelect, onEdit, onDelete }) 
             {gk.name}
           </h3>
 
-          <div className="flex items-center gap-1.5 flex-wrap text-xs text-slate-300/90 font-medium mt-1">
-            {isSpain ? (
-              <svg className="w-4 h-3 rounded-[2px] shrink-0 shadow-sm" viewBox="0 0 16 12">
-                <rect width="16" height="3" y="0" fill="#c60b1e" />
-                <rect width="16" height="6" y="3" fill="#ffc400" />
-                <rect width="16" height="3" y="9" fill="#c60b1e" />
-              </svg>
-            ) : (
-              <span className="text-[10px] font-black uppercase px-1.5 py-0.5 rounded bg-white/10 text-slate-200">
-                {gk.nationality?.substring(0, 3)}
-              </span>
-            )}
+          <div className="flex items-center gap-1.5 flex-wrap text-xs text-slate-200/95 font-medium mt-1">
+            <NationalityFlag nationality={gk.nationality} />
             <span>
               Portero · {gk.team || 'Academia'}{computedAge ? ` · ${computedAge} años` : ''}
             </span>
@@ -5810,7 +5886,7 @@ function ModulePorteros({ gks, matches = [], activeSeason, role, onSelect, onNew
 function ModulePartidos({ matches, rivals, gks, role, onNew, onEdit, onDelete, theme, darkMode, isDataLoading }) {
   const [equipoFiltro, setEquipoFiltro] = useState('Todos');
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getLocalTodayStr();
 
   const ordenDeseado = ["ALEVÍN A", "BENJAMÍN A", "BENJAMÍN B", "PREBENJAMÍN A"];
   const equiposUnicos = Array.from(new Set(matches.map(m => m.myTeam).filter(Boolean)));
@@ -5829,12 +5905,12 @@ function ModulePartidos({ matches, rivals, gks, role, onNew, onEdit, onDelete, t
     : matches.filter(m => m.myTeam === equipoFiltro);
 
   const upcomingMatches = [...filteredMatches]
-    .filter(m => m.date >= todayStr)
+    .filter(m => !isMatchPlayed(m, todayStr))
     .sort((a, b) => new Date(a.date) - new Date(b.date) || (a.time || '').localeCompare(b.time || ''));
 
   const pastMatches = [...filteredMatches]
-    .filter(m => m.date < todayStr)
-    .sort((a, b) => new Date(b.date) - new Date(a.date));
+    .filter(m => isMatchPlayed(m, todayStr))
+    .sort((a, b) => new Date(b.date) - new Date(a.date) || (b.time || '').localeCompare(a.time || ''));
 
   if (isDataLoading) return <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5"><SkeletonMatch/><SkeletonMatch/><SkeletonMatch/></div>;
 
@@ -6015,13 +6091,12 @@ function ModuleComparador({ gks = [], matches = [], activeSeason, theme, darkMod
   const computeGkLiveStats = (gk) => {
     if (!gk) return { form: 5.0, minutes: 0, starts: 0, subs: 0, played: 0, callUps: 0, goalsConceded: 0, cleanSheets: 0, avgGoals: 0, penaltiesSaved: 0, penaltiesFaced: 0 };
 
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = getLocalTodayStr();
     const gkTeamNorm = normalizeStr(gk.team);
 
-    const pastTeamMatches = matches.filter(m => normalizeStr(m.myTeam) === gkTeamNorm && m.date < todayStr);
-    const gkMatchesPlayedOrPast = matches.filter(m =>
-      m.goalkeeperIds?.includes(gk.id) &&
-      (m.date < todayStr || parseInt(m.gkMinutes?.[gk.id]) > 0)
+    const pastTeamMatches = matches.filter(m => normalizeStr(m.myTeam) === gkTeamNorm && isMatchPlayed(m, todayStr));
+    const gkMatchesPlayedOrPast = matches.filter(
+      m => m.goalkeeperIds?.includes(gk.id) && isMatchPlayed(m, todayStr)
     );
 
     const hasDynamicMatches = pastTeamMatches.length > 0 || gkMatchesPlayedOrPast.length > 0;
@@ -6038,15 +6113,7 @@ function ModuleComparador({ gks = [], matches = [], activeSeason, theme, darkMod
         const isTitular = m.gkStarter?.[gk.id] === true || String(m.gkStarter?.[gk.id]) === 'true';
         if (isTitular) dStarts += 1; else dSubs += 1;
 
-        let golesEncajados = 0;
-        if (m.gkGoalsConceded && m.gkGoalsConceded[gk.id] !== undefined && m.gkGoalsConceded[gk.id] !== '') {
-          golesEncajados = parseInt(m.gkGoalsConceded[gk.id]) || 0;
-        } else {
-          const jugaron = (m.goalkeeperIds || []).filter(id => parseInt(m.gkMinutes?.[id]) > 0);
-          if (jugaron.length === 1 && jugaron.includes(gk.id)) {
-            golesEncajados = parseInt(m.goalsRival) || 0;
-          }
-        }
+        const golesEncajados = resolveGkGoalsInMatch(m, gk.id);
 
         dGoals += golesEncajados;
         if (golesEncajados === 0) dCleanSheets += 1;
@@ -6517,8 +6584,8 @@ function ModuleRivales({ rivals = [], matches = [], allMatches = [], role, onNew
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-5">
         {filteredRivals.map(rival => {
           const rivalMatches = matches.filter(m => m.rivalId === rival.id);
-          const nextVs = [...rivalMatches].filter(m => m.date >= todayStr).sort((a, b) => new Date(a.date) - new Date(b.date))[0];
-          const lastVs = [...rivalMatches].filter(m => m.date < todayStr).sort((a, b) => new Date(b.date) - new Date(a.date))[0];
+          const nextVs = [...rivalMatches].filter(m => !isMatchPlayed(m, todayStr)).sort((a, b) => new Date(a.date) - new Date(b.date))[0];
+          const lastVs = [...rivalMatches].filter(m => isMatchPlayed(m, todayStr)).sort((a, b) => new Date(b.date) - new Date(a.date))[0];
 
           const { baseName, letter: embeddedLetter } = parseClubAndLetter(rival.name, rival.category);
 
@@ -6866,9 +6933,9 @@ function DashboardView({ gk, allGks, matches, rivals, theme, darkMode, onEditTec
   if (isDataLoading) return <div className="space-y-6"><SkeletonCard/><SkeletonCard/></div>;
   if (!gk) return null;
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getLocalTodayStr();
   const gkMatches = matches.filter(m => m.goalkeeperIds?.includes(gk.id)).sort((a, b) => new Date(a.date) - new Date(b.date));
-  const nextMatch = gkMatches.filter(m => m.date >= todayStr)[0];
+  const nextMatch = gkMatches.filter(m => !isMatchPlayed(m, todayStr))[0];
   const nextMatchRival = nextMatch ? rivals.find(r => r.id === nextMatch.rivalId) : null;
   const enlaceRFFM = (nextMatch && typeof ENLACES_RFFM !== 'undefined') ? ENLACES_RFFM[nextMatch.myTeam] : null;
   const convocadosNext = nextMatch ? (allGks && allGks.length ? allGks : [gk]).filter(g => nextMatch.goalkeeperIds?.includes(g.id)) : [];
@@ -6892,12 +6959,13 @@ function DashboardView({ gk, allGks, matches, rivals, theme, darkMode, onEditTec
 
   const recommendation = gk.technicalDecision || { title: 'PENDIENTE', reason: 'Aún no se ha introducido una valoración técnica para este portero.' };
 
-  // --- CÁLCULO 100% AUTOMÁTICO DESDE LOS PARTIDOS ---
+  // --- CÁLCULO 100% AUTOMÁTICO E INSTANTÁNEO DESDE LOS PARTIDOS ---
   const normalizeStr = (str) => (str || '').toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
   const gkTeamNorm = normalizeStr(gk.team);
 
-  const pastTeamMatches = matches.filter(m => normalizeStr(m.myTeam) === gkTeamNorm && m.date < todayStr);
-  const hasDynamicMatches = pastTeamMatches.length > 0;
+  const pastTeamMatches = matches.filter(m => normalizeStr(m.myTeam) === gkTeamNorm && isMatchPlayed(m, todayStr));
+  const pastGkMatches = matches.filter(m => m.goalkeeperIds?.includes(gk.id) && isMatchPlayed(m, todayStr));
+  const hasDynamicMatches = pastTeamMatches.length > 0 || pastGkMatches.length > 0;
 
   const getMatchDuration = (teamName) => {
      const t = normalizeStr(teamName);
@@ -6914,8 +6982,6 @@ function DashboardView({ gk, allGks, matches, rivals, theme, darkMode, onEditTec
   let dMins = 0, dStarts = 0, dSubs = 0, dGoals = 0, dCleanSheets = 0;
   let dConvocatorias = 0, finalPenaltiesSaved = 0, finalPenaltiesFaced = 0;
 
-  const pastGkMatches = pastTeamMatches.filter(m => m.goalkeeperIds?.includes(gk.id));
-
   pastGkMatches.forEach(m => {
       dConvocatorias += 1;
       const minsJugados = parseInt(m.gkMinutes?.[gk.id]);
@@ -6925,15 +6991,7 @@ function DashboardView({ gk, allGks, matches, rivals, theme, darkMode, onEditTec
           const isTitular = m.gkStarter?.[gk.id] === true || String(m.gkStarter?.[gk.id]) === 'true';
           if (isTitular) dStarts += 1; else dSubs += 1;
           
-          let golesEncajados = 0;
-          if (m.gkGoalsConceded && m.gkGoalsConceded[gk.id] !== undefined && m.gkGoalsConceded[gk.id] !== '') {
-              golesEncajados = parseInt(m.gkGoalsConceded[gk.id]) || 0;
-          } else {
-              const jugaron = (m.goalkeeperIds || []).filter(id => parseInt(m.gkMinutes?.[id]) > 0);
-              if (jugaron.length === 1 && jugaron.includes(gk.id)) {
-                  golesEncajados = parseInt(m.goalsRival) || 0;
-              }
-          }
+          const golesEncajados = resolveGkGoalsInMatch(m, gk.id);
 
           dGoals += golesEncajados;
           if (golesEncajados === 0) dCleanSheets += 1; 
@@ -7024,18 +7082,8 @@ function DashboardView({ gk, allGks, matches, rivals, theme, darkMode, onEditTec
                 {gk.name}
               </h2>
 
-              <div className="flex items-center justify-center sm:justify-start gap-2 flex-wrap text-xs text-slate-300 font-medium mt-1.5">
-                {isSpain ? (
-                  <svg className="w-4 h-3 rounded-[2px] shrink-0 shadow-sm" viewBox="0 0 16 12">
-                    <rect width="16" height="3" y="0" fill="#c60b1e" />
-                    <rect width="16" height="6" y="3" fill="#ffc400" />
-                    <rect width="16" height="3" y="9" fill="#c60b1e" />
-                  </svg>
-                ) : (
-                  <span className="text-[10px] font-black uppercase px-1.5 py-0.5 rounded bg-white/10 text-slate-200">
-                    {gk.nationality?.substring(0, 3)}
-                  </span>
-                )}
+              <div className="flex items-center justify-center sm:justify-start gap-2 flex-wrap text-xs text-slate-200 font-medium mt-1.5">
+                <NationalityFlag nationality={gk.nationality} />
                 <span>Portero{computedAge ? ` · ${computedAge} años` : ''}</span>
               </div>
 
