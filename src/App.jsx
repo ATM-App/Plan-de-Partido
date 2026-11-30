@@ -1248,8 +1248,8 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     if (showNotification) {
       showNotification(
         isFinal
-          ? "Generando Informe Final de Temporada 360° visionOS..."
-          : "Generando Dossier Trimestral 360° visionOS...",
+          ? "Generando Informe Final de Temporada visionOS..."
+          : "Generando Informe Trimestral visionOS...",
         "success"
       );
     }
@@ -1375,7 +1375,7 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     doc.text(String(gk.number || '1'), W - 16, 175, { align: 'right' });
 
     // INSIGNIA DOBLE CORPORATIVA EN PORTADA (Blanco Perla + Rojo Atlético)
-    const tagLeftText = isFinal ? "INFORME FINAL" : "DOSSIER 360°";
+    const tagLeftText = isFinal ? "INFORME FINAL" : "INFORME";
     const tagRightText = isFinal ? `TEMPORADA ${seasonLabel}` : `${trimLabel}  •  ${seasonLabel}`;
     doc.setFont("Roboto", "bolditalic");
     doc.setFontSize(10.5);
@@ -1433,7 +1433,7 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     doc.setFont("Roboto", "bolditalic");
     doc.setFontSize(12);
     doc.text(
-      isFinal ? "INFORME FINAL DE TEMPORADA · BALANCE 360°" : "EVALUACIÓN TRIMESTRAL DE RENDIMIENTO",
+      isFinal ? "INFORME FINAL DE TEMPORADA" : "EVALUACIÓN TRIMESTRAL DE RENDIMIENTO",
       W / 2,
       202,
       { align: 'center' }
@@ -2027,7 +2027,7 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
     // Metadatos dinámicos según modalidad de informe
     const metaByType = {
       partido: {
-        tagLeft: 'PARTIDO 360°',
+        tagLeft: 'PARTIDO',
         tagRight: `${informe.partidoJornada ? `JORNADA ${informe.partidoJornada}` : 'OFICIAL'}  •  ${seasonLabel}`,
         kicker: 'ANÁLISIS TÉCNICO-TÁCTICO DE PARTIDO',
         subPill: `${(gk?.team || 'ATLETI').toUpperCase()}  •  VS ${(informe.rival || 'RIVAL').toUpperCase()}  •  ${fechaFmt}`,
@@ -2037,7 +2037,7 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
         floatVal: `${informe.nota || '-'}/10`
       },
       torneo: {
-        tagLeft: 'TORNEO 360°',
+        tagLeft: 'TORNEO',
         tagRight: `${(informe.posFinalTorneo || seasonLabel).toUpperCase().substring(0, 20)}`,
         kicker: 'MEMORIA OFICIAL DE RENDIMIENTO EN TORNEO',
         subPill: `${(informe.titulo || 'TORNEO').toUpperCase()}  •  ${(gk?.team || 'ATLETI').toUpperCase()}  •  ${fechaFmt}`,
@@ -2047,7 +2047,7 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
         floatVal: `${formVal}/10`
       },
       semestral: {
-        tagLeft: 'SEMESTRAL 360°',
+        tagLeft: 'SEMESTRAL',
         tagRight: `TEMPORADA ${seasonLabel}`,
         kicker: 'EVALUACIÓN DE RENDIMIENTO SEMESTRAL',
         subPill: `${(gk?.team || 'CANTERA ATM').toUpperCase()}  •  ${(gk?.league || 'COMPETICIÓN').toUpperCase()}  •  ${fechaFmt}`,
@@ -2057,7 +2057,7 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
         floatVal: `${formVal}/10`
       },
       objetivos: {
-        tagLeft: 'OBJETIVOS 360°',
+        tagLeft: 'OBJETIVOS',
         tagRight: `PLANIFICACIÓN ${seasonLabel}`,
         kicker: 'PLANIFICACIÓN Y MATRIZ DE COMPETENCIAS',
         subPill: `${(informe.titulo || 'PLAN DE OBJETIVOS').toUpperCase()}  •  ${(gk?.team || 'ATLETI').toUpperCase()}  •  ${fechaFmt}`,
@@ -2067,7 +2067,7 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
         floatVal: `${formVal}/10`
       },
       flash: {
-        tagLeft: 'SCOUTING 360°',
+        tagLeft: 'SCOUTING',
         tagRight: `CAPTACIÓN  •  ${seasonLabel}`,
         kicker: 'INFORME TÉCNICO DE SCOUTING FLASH',
         subPill: `${(gk?.team || 'CAPTACIÓN ATM').toUpperCase()}  •  ${(informe.flashTipo || 'PERFIL PORTERO').toUpperCase()}  •  ${fechaFmt}`,
@@ -9911,8 +9911,8 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
   ];
 
   const REPORT_TYPES_META = [
-    { id: 'trimestral', label: 'Trimestral 360°', fullLabel: 'Dossier Trimestral Integral', badge: 'bg-cyan-500/25 text-cyan-200 border-cyan-300/40' },
-    { id: 'final', label: 'Final Temp. 360°', fullLabel: 'Informe Final de Temporada', badge: 'bg-amber-400/25 text-amber-200 border-amber-300/45' },
+    { id: 'trimestral', label: 'Trimestral', fullLabel: 'Informe Trimestral', badge: 'bg-cyan-500/25 text-cyan-200 border-cyan-300/40' },
+    { id: 'final', label: 'Final Temp.', fullLabel: 'Informe Final de Temporada', badge: 'bg-amber-400/25 text-amber-200 border-amber-300/45' },
     { id: 'partido', label: 'Partido', fullLabel: 'Informe de Partido', badge: 'bg-sky-500/20 text-sky-300 border-sky-400/30' },
     { id: 'semestral', label: 'Semestral', fullLabel: 'Evaluación Semestral', badge: 'bg-indigo-500/20 text-indigo-300 border-indigo-400/30' },
     { id: 'torneo', label: 'Torneo', fullLabel: 'Informe de Torneo', badge: 'bg-amber-500/20 text-amber-300 border-amber-400/30' },
@@ -10427,13 +10427,13 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                       <div>
                         <label className={labelClass}>
-                          {isFinalMode ? 'Alcance del Dossier' : 'Trimestre Evaluado *'}
+                          {isFinalMode ? 'Alcance del Informe' : 'Trimestre Evaluado *'}
                         </label>
                         {isFinalMode ? (
                           <div className="h-[46px] px-4 rounded-2xl bg-gradient-to-r from-[#272E61] to-[#234194] text-white border border-amber-300/40 flex items-center gap-2.5 shadow-md">
                             <Trophy size={16} className="text-amber-300 shrink-0" />
                             <span className="text-xs font-black uppercase tracking-wider truncate">
-                              Temporada Completa 360°
+                              Temporada Completa
                             </span>
                           </div>
                         ) : (
