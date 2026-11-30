@@ -1259,16 +1259,10 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
 
     const st = computeGkFullTrimestralStats(gk, matches);
     const radarB64 = generateRadarChartBase64(gk.skills, gk.name);
-    const [photoB64, atmShieldB64, iShield, iSwords, iTarget, iGoal, iCalendar, iPin, iActivity] = await Promise.all([
+    const [photoB64, atmShieldB64, iCalendar] = await Promise.all([
       loadGkPhotoBase64(gk.photoUrl, gk.name, false),
       safeImgLoad(ESCUDO_ATM_URL),
-      loadIconB64('shield', '#CB3524'),
-      loadIconB64('swords', '#10b981'),
-      loadIconB64('target', '#0284c7'),
-      loadIconB64('goal', '#d97706'),
-      loadIconB64('calendar', '#272E61'),
-      loadIconB64('mapPin', '#CB3524'),
-      loadIconB64('activity', '#10b981')
+      loadIconB64('calendar', '#272E61')
     ]);
 
     const W = 210, H = 297;
@@ -1342,7 +1336,7 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     // Bloques diagonales sutiles estilo visionOS / Metropolitano
     doc.setFillColor(39, 46, 97);
     doc.triangle(0, 0, W, 0, 0, 145, 'F');
-    doc.setFillColor(181, 36, 33);
+    doc.setFillColor(...redAtm);
     doc.rect(0, 0, W, 4, 'F');
 
     // Dorsal monumental de marca de agua
@@ -1351,16 +1345,38 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     doc.setFontSize(230);
     doc.text(String(gk.number || '1'), W - 16, 175, { align: 'right' });
 
-    // Cabecera superior de portada: Píldora + Medallón Perla Escudo ATM
-    doc.setFillColor(46, 66, 142);
-    doc.setDrawColor(96, 165, 250);
-    doc.setLineWidth(0.4);
-    doc.roundedRect(16, 16, 108, 11, 5.5, 5.5, 'FD');
-    doc.setTextColor(255, 255, 255);
-    doc.setFont("Roboto", "bold");
-    doc.setFontSize(8);
-    doc.text(`DOSSIER INTEGRAL  •  ${trimLabel}  •  ${seasonLabel}`, 70, 22.8, { align: 'center' });
+    // NUEVA INSIGNIA DOBLE CORPORATIVA EN PORTADA (Blanco Perla + Rojo Atlético)
+    const tagLeftText = "DOSSIER 360°";
+    const tagRightText = `${trimLabel}  •  ${seasonLabel}`;
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(10.5);
+    const leftW = doc.getTextWidth(tagLeftText) + 12;
+    doc.setFontSize(11);
+    const rightW = doc.getTextWidth(tagRightText) + 14;
+    const totalBadgeW = leftW + rightW;
 
+    // Sombra/Borde exterior cristal de la insignia
+    doc.setFillColor(...redAtm);
+    doc.setDrawColor(255, 255, 255);
+    doc.setLineWidth(0.45);
+    doc.roundedRect(16, 17, totalBadgeW, 14, 4.5, 4.5, 'FD');
+
+    // Pastilla izquierda Blanco Perla
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(16.6, 17.6, leftW, 12.8, 4, 4, 'F');
+
+    doc.setTextColor(...navy);
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(10);
+    doc.text(tagLeftText, 16.6 + leftW / 2, 25.4, { align: 'center' });
+
+    // Texto derecho sobre Rojo Corporativo ATM
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(11);
+    doc.text(tagRightText, 16.6 + leftW + rightW / 2 - 0.3, 25.5, { align: 'center' });
+
+    // Medallón Perla Escudo ATM alineado a la derecha
     doc.setFillColor(255, 255, 255);
     doc.roundedRect(W - 38, 13, 22, 22, 5, 5, 'F');
     if (atmShieldB64) doc.addImage(atmShieldB64, 'PNG', W - 35.5, 15.5, 17, 17);
@@ -1369,9 +1385,9 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     doc.setFillColor(35, 56, 122);
     doc.setDrawColor(125, 211, 252);
     doc.setLineWidth(0.5);
-    doc.roundedRect(35, 42, 140, 148, 8, 8, 'FD');
+    doc.roundedRect(35, 42, 140, 146, 8, 8, 'FD');
     if (photoB64) {
-      doc.addImage(photoB64, 'PNG', 37, 44, 136, 144);
+      doc.addImage(photoB64, 'PNG', 37, 44, 136, 142);
     }
 
     // Etiqueta flotante de Estado de Forma sobre la portada
@@ -1385,15 +1401,14 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     doc.setFontSize(11);
     doc.text(`${formVal}/10`, 155.5, 59.2, { align: 'center' });
 
-    // Bloque tipográfico principal de portada
-    doc.setTextColor(251, 191, 36);
-    doc.setFont("Roboto", "bold");
-    doc.setFontSize(10.5);
-    if (typeof doc.setCharSpace === 'function') doc.setCharSpace(2.2);
-    doc.text("EVALUACIÓN TRIMESTRAL DE RENDIMIENTO", W / 2, 204, { align: 'center' });
+    // Subtítulo Dorado 100% CENTRADO y con tipografía limpia sin cortes
     if (typeof doc.setCharSpace === 'function') doc.setCharSpace(0);
+    doc.setTextColor(251, 191, 36);
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(12);
+    doc.text("EVALUACIÓN TRIMESTRAL DE RENDIMIENTO", W / 2, 202, { align: 'center' });
 
-    // Nombre del portero auto-escalable
+    // Nombre del portero auto-escalable perfectamente centrado
     const coverName = `${gk.number ? `#${gk.number} ` : ''}${gk.name.toUpperCase()}`;
     let coverNameSize = 30;
     doc.setFont("Roboto", "bolditalic");
@@ -1403,7 +1418,7 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
       doc.setFontSize(coverNameSize);
     }
     doc.setTextColor(255, 255, 255);
-    doc.text(coverName, W / 2, 217, { align: 'center' });
+    doc.text(coverName, W / 2, 215.5, { align: 'center' });
 
     // Píldora Rojiblanca Categoría + Competición + Fecha
     const subCover = `${(gk.team || 'CANTERA ATM').toUpperCase()}  •  ${(gk.league || 'COMPETICIÓN OFICIAL').toUpperCase()}  •  ${fechaFmt}`;
@@ -1411,15 +1426,15 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     doc.setFontSize(8.5);
     const subW = Math.min(180, doc.getTextWidth(subCover) + 14);
     doc.setFillColor(...redAtm);
-    doc.roundedRect((W - subW) / 2, 223, subW, 8.5, 4, 4, 'F');
+    doc.roundedRect((W - subW) / 2, 222, subW, 8.5, 4, 4, 'F');
     doc.setTextColor(255, 255, 255);
-    doc.text(subCover, W / 2, 228.5, { align: 'center', maxWidth: 174 });
+    doc.text(subCover, W / 2, 227.5, { align: 'center', maxWidth: 174 });
 
     // Tarjeta Cristal Inferior con 5 KPIs acumulados en Portada
     doc.setFillColor(30, 44, 96);
     doc.setDrawColor(148, 163, 184);
     doc.setLineWidth(0.35);
-    doc.roundedRect(16, 240, W - 32, 34, 5, 5, 'FD');
+    doc.roundedRect(16, 239, W - 32, 34, 5, 5, 'FD');
 
     const coverKpis = [
       { l: 'MINUTOS', v: String(st.minutes), c: [56, 189, 248] },
@@ -1433,16 +1448,16 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
       const kx = 16 + idx * colW + colW / 2;
       if (idx > 0) {
         doc.setDrawColor(71, 85, 135);
-        doc.line(16 + idx * colW, 246, 16 + idx * colW, 268);
+        doc.line(16 + idx * colW, 245, 16 + idx * colW, 267);
       }
       doc.setTextColor(...k.c);
       doc.setFont("Roboto", "bolditalic");
       doc.setFontSize(17);
-      doc.text(k.v, kx, 256, { align: 'center' });
+      doc.text(k.v, kx, 255, { align: 'center' });
       doc.setTextColor(203, 213, 225);
       doc.setFont("Roboto", "bold");
       doc.setFontSize(6.8);
-      doc.text(k.l, kx, 265, { align: 'center' });
+      doc.text(k.l, kx, 264, { align: 'center' });
     });
 
     doc.setTextColor(148, 163, 184);
@@ -1458,93 +1473,92 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
 
     // 1. CABECERA DE IDENTIDAD DEL PORTERO (VISION OS NAVY CARD)
     doc.setFillColor(...navy);
-    doc.roundedRect(14, 34, W - 28, 38, 4.5, 4.5, 'F');
+    doc.roundedRect(14, 34, W - 28, 37, 4.5, 4.5, 'F');
 
-    // Foto miniatura en cabecera
     doc.setFillColor(51, 88, 158);
-    doc.roundedRect(18, 38, 26, 30, 3, 3, 'F');
-    if (photoB64) doc.addImage(photoB64, 'PNG', 18, 38, 26, 30);
+    doc.roundedRect(18, 37.5, 25, 30, 3, 3, 'F');
+    if (photoB64) doc.addImage(photoB64, 'PNG', 18, 37.5, 25, 30);
 
     doc.setTextColor(125, 211, 252);
     doc.setFont("Roboto", "bold");
     doc.setFontSize(7.5);
-    doc.text("FICHA TÉCNICA OFICIAL DEL PORTERO", 49, 43);
+    doc.text("FICHA TÉCNICA OFICIAL DEL PORTERO", 48, 42.5);
 
     doc.setTextColor(255, 255, 255);
     doc.setFont("Roboto", "bolditalic");
-    doc.setFontSize(17);
-    doc.text(`${gk.number ? `#${gk.number} · ` : ''}${gk.name.toUpperCase()}`, 49, 51.5);
+    doc.setFontSize(16.5);
+    doc.text(`${gk.number ? `#${gk.number} · ` : ''}${gk.name.toUpperCase()}`, 48, 50.8);
 
     doc.setFont("Roboto", "bold");
     doc.setFontSize(8.5);
     doc.setTextColor(226, 232, 240);
-    doc.text(`${gk.team || 'Academia'}  |  ${gk.league || 'Liga'} ${gk.group ? `(${gk.group})` : ''}`, 49, 58);
+    doc.text(`${gk.team || 'Academia'}  |  ${gk.league || 'Liga'} ${gk.group ? `(${gk.group})` : ''}`, 48, 57.2);
 
     doc.setFontSize(8);
     doc.setTextColor(186, 230, 253);
     doc.text(
       `Nac.: ${(gk.nationality || 'España').toUpperCase()}   •   Edad: ${computedAge} años (${gk.birthYear || '--'})   •   Pie: ${gk.foot || 'Derecho'}   •   Mano: ${gk.hand || 'Derecha'}`,
-      49,
-      65.5
+      48,
+      64.5
     );
 
     // Caja derecha Estado de Forma + Convocatorias
     doc.setFillColor(26, 34, 76);
     doc.setDrawColor(56, 189, 248);
     doc.setLineWidth(0.35);
-    doc.roundedRect(W - 54, 38, 36, 30, 3.5, 3.5, 'FD');
+    doc.roundedRect(W - 54, 37.5, 36, 30, 3.5, 3.5, 'FD');
     doc.setTextColor(148, 163, 184);
     doc.setFont("Roboto", "bold");
     doc.setFontSize(6.5);
-    doc.text("ESTADO DE FORMA", W - 36, 44, { align: 'center' });
+    doc.text("ESTADO DE FORMA", W - 36, 43.5, { align: 'center' });
     doc.setTextColor(52, 211, 153);
     doc.setFont("Roboto", "bolditalic");
     doc.setFontSize(18);
-    doc.text(formVal, W - 36, 54.5, { align: 'center' });
+    doc.text(formVal, W - 36, 54, { align: 'center' });
     doc.setTextColor(226, 232, 240);
     doc.setFont("Roboto", "bold");
     doc.setFontSize(7);
-    doc.text(`Conv: ${st.callUps}/${st.teamMatches} (${st.callUpsPercent}%)`, W - 36, 63.5, { align: 'center' });
+    doc.text(`Conv: ${st.callUps}/${st.teamMatches} (${st.callUpsPercent}%)`, W - 36, 63, { align: 'center' });
 
     // 2. BLOQUE BENTO DE 6 ESTADÍSTICAS CON GRÁFICOS DONUT
     doc.setFillColor(...redAtm);
-    doc.roundedRect(14, 78, 3.5, 6.5, 1, 1, 'F');
+    doc.roundedRect(14, 76, 3.5, 6.5, 1, 1, 'F');
     doc.setTextColor(...textDark);
     doc.setFont("Roboto", "bold");
     doc.setFontSize(11);
-    doc.text("RENDIMIENTO ACUMULADO DE COMPETICIÓN (HASTA LA FECHA)", 20, 83);
+    doc.text("RENDIMIENTO ACUMULADO DE COMPETICIÓN (HASTA LA FECHA)", 20, 81);
 
     const drawTrimStatCard = (x, y, title, val, sub, hexColor, pct) => {
       doc.setFillColor(255, 255, 255);
       doc.setDrawColor(...borderSoft);
       doc.setLineWidth(0.4);
-      doc.roundedRect(x, y, 57.3, 28, 3.5, 3.5, 'FD');
+      doc.roundedRect(x, y, 57.3, 27.5, 3.5, 3.5, 'FD');
 
       doc.setTextColor(...textMuted);
       doc.setFont("Roboto", "bold");
       doc.setFontSize(7.3);
-      doc.text(title.toUpperCase(), x + 4.5, y + 7.5);
+      doc.text(title.toUpperCase(), x + 4.5, y + 7.2);
 
       doc.setTextColor(...textDark);
       doc.setFont("Roboto", "bolditalic");
       doc.setFontSize(17);
-      doc.text(String(val), x + 4.5, y + 18);
+      doc.text(String(val), x + 4.5, y + 17.5);
 
       doc.setTextColor(...textMuted);
       doc.setFont("Roboto", "normal");
       doc.setFontSize(6.8);
-      doc.text(sub, x + 4.5, y + 24.5);
+      doc.text(sub, x + 4.5, y + 24);
 
       const donutImg = generateDonutBase64(pct, hexColor, false);
-      doc.addImage(donutImg, 'PNG', x + 37.5, y + 8.5, 16, 16);
+      doc.addImage(donutImg, 'PNG', x + 37.5, y + 8, 16, 16);
     };
 
-    const sRow1Y = 87;
+    const sRow1Y = 85;
     drawTrimStatCard(14, sRow1Y, "Minutos Jugados", st.minutes, `de ${st.teamMinutes} min. equipo`, "#0284c7", st.minsPercent);
     drawTrimStatCard(76.3, sRow1Y, "Partidos Titular", st.starts, `${st.starts} de ${st.teamMatches} part.`, "#4f46e5", st.startsPercent);
     drawTrimStatCard(138.6, sRow1Y, "Suplencias", st.subs, `${st.subs} de ${st.teamMatches} part.`, "#7c3aed", st.subsPercent);
 
-    const sRow2Y = 118.5;
+    const sRow2Y = 115.5;
     drawTrimStatCard(14, sRow2Y, "Porterías a Cero", st.cleanSheets, `${st.cleanSheets} en ${st.played} jugados`, "#10b981", st.cleanSheetsPercent);
     drawTrimStatCard(76.3, sRow2Y, "Goles Encajados", st.goalsConceded, `Promedio: ${st.avgGoals} g/p`, "#CB3524", st.goalsPercent);
     drawTrimStatCard(138.6, sRow2Y, "Penaltis Parados", `${st.penaltiesSaved}/${st.penaltiesFaced}`, "Efectividad penaltis", "#0891b2", st.penaltiesPercent);
@@ -1552,43 +1566,46 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     // Franja resumen de participación global
     doc.setFillColor(255, 255, 255);
     doc.setDrawColor(...borderSoft);
-    doc.roundedRect(14, 150, W - 28, 12, 3, 3, 'FD');
+    doc.roundedRect(14, 146.5, W - 28, 11.5, 3, 3, 'FD');
     doc.setFont("Roboto", "bold");
     doc.setFontSize(8);
     doc.setTextColor(...navy);
     doc.text(
       `PARTICIPACIÓN GLOBAL:   Convocatorias: ${st.callUps}/${st.teamMatches} (${st.callUpsPercent}%)    •    Partidos Disputados: ${st.played}/${st.teamMatches} (${st.playedPercent}%)    •    Cuota de Minutos: ${st.minsPercent}%`,
       W / 2,
-      157.5,
+      153.8,
       { align: 'center' }
     );
 
-    // 3. SECCIÓN TELARAÑA TÉCNICA (RADAR) + DESGLOSE DE ATRIBUTOS
+    // 3. SECCIÓN TELARAÑA TÉCNICA (RADAR) + DESGLOSE DE ATRIBUTOS (SIN SOLAPAMIENTOS)
     doc.setFillColor(...royal);
-    doc.roundedRect(14, 168, 3.5, 6.5, 1, 1, 'F');
+    doc.roundedRect(14, 163.5, 3.5, 6.5, 1, 1, 'F');
     doc.setTextColor(...textDark);
     doc.setFont("Roboto", "bold");
     doc.setFontSize(11);
-    doc.text("TELARAÑA DE ATRIBUTOS TÉCNICOS Y PERFIL DEL PORTERO", 20, 173);
+    doc.text("TELARAÑA DE ATRIBUTOS TÉCNICOS Y PERFIL DEL PORTERO", 20, 168.5);
+
+    const radarBoxY = 173;
+    const radarBoxH = 102; // Amplio margen hasta y=275 sin pisar nada
 
     if (radarB64) {
-      doc.addImage(radarB64, 'PNG', 14, 177, 108, 88);
+      doc.addImage(radarB64, 'PNG', 14, radarBoxY, 108, radarBoxH);
     }
 
-    // Panel derecho con barras de los 5 atributos de la telaraña
+    // Panel derecho con barras de los 5 atributos + Media Técnica bien separada abajo
     doc.setFillColor(255, 255, 255);
     doc.setDrawColor(...borderSoft);
-    doc.roundedRect(126, 177, 70, 88, 4, 4, 'FD');
+    doc.roundedRect(126, radarBoxY, 70, radarBoxH, 4, 4, 'FD');
 
     doc.setTextColor(...navy);
     doc.setFont("Roboto", "bold");
     doc.setFontSize(8.5);
-    doc.text("DESGLOSE DE ATRIBUTOS", 132, 185.5);
+    doc.text("DESGLOSE DE ATRIBUTOS", 132, radarBoxY + 8.5);
     doc.setDrawColor(...borderSoft);
-    doc.line(132, 188, 190, 188);
+    doc.line(132, radarBoxY + 11, 190, radarBoxY + 11);
 
     const skillsArr = (Array.isArray(gk.skills) && gk.skills.length > 0) ? gk.skills : DUMMY_GOALKEEPER.skills;
-    let skY = 196;
+    let skY = radarBoxY + 18.5;
     skillsArr.slice(0, 5).forEach((sk) => {
       const val = Math.max(0, Math.min(100, Number(sk.A) || 0));
       doc.setTextColor(...textDark);
@@ -1600,103 +1617,70 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
       doc.setFont("Roboto", "bolditalic");
       doc.text(`${val}/100`, 190, skY, { align: 'right' });
 
-      // Barra de progreso
+      // Barra de progreso con separación limpia
       doc.setFillColor(226, 232, 240);
       doc.roundedRect(132, skY + 2, 58, 3.2, 1.5, 1.5, 'F');
       if (val > 0) {
         doc.setFillColor(val >= 80 ? 16 : 39, val >= 80 ? 185 : 46, val >= 80 ? 129 : 97);
         doc.roundedRect(132, skY + 2, (58 * val) / 100, 3.2, 1.5, 1.5, 'F');
       }
-      skY += 13.5;
+      skY += 12.2;
     });
 
-    // Media técnica al pie del desglose
+    // Línea divisoria y Píldora MEDIA TÉCNICA GLOBAL en la base sin tapar Anticipación
+    doc.setDrawColor(...borderSoft);
+    doc.line(132, radarBoxY + 81.5, 190, radarBoxY + 81.5);
+
     const avgSkill = Math.round(skillsArr.reduce((acc, s) => acc + (Number(s.A) || 0), 0) / (skillsArr.length || 1));
     doc.setFillColor(...navy);
-    doc.roundedRect(132, 253, 58, 8.5, 2.5, 2.5, 'F');
+    doc.roundedRect(132, radarBoxY + 85.5, 58, 11, 3, 3, 'F');
     doc.setTextColor(255, 255, 255);
     doc.setFont("Roboto", "bold");
-    doc.setFontSize(7.5);
-    doc.text(`MEDIA TÉCNICA GLOBAL: ${avgSkill}/100`, 161, 258.5, { align: 'center' });
+    doc.setFontSize(8);
+    doc.text(`MEDIA TÉCNICA GLOBAL: ${avgSkill}/100`, 161, radarBoxY + 92.3, { align: 'center' });
 
     // =========================================================
-    // PÁGINA 3: PLAN DE PARTIDO, DECISIÓN TÉCNICA Y BALANCE TRIMESTRAL
+    // PÁGINA 3: DECISIÓN TÉCNICA Y BALANCE EJECUTIVO TRIMESTRAL
     // =========================================================
     doc.addPage();
-    drawInteriorHeader("Plan de Partido, Decisión Técnica y Balance Trimestral", 3);
+    drawInteriorHeader("Decisión Técnica y Balance Ejecutivo Trimestral", 3);
 
-    let y3 = 35;
+    let y3 = 36;
 
-    // 1. PLAN DE PARTIDO INDIVIDUAL (4 CAJAS BENTO)
+    // 1. DECISIÓN TÉCNICA ACTUAL (SIN PLAN DE PARTIDO INDIVIDUAL)
     doc.setFillColor(...navy);
-    doc.roundedRect(14, y3, 3.5, 6.5, 1, 1, 'F');
-    doc.setTextColor(...textDark);
-    doc.setFont("Roboto", "bold");
-    doc.setFontSize(11);
-    doc.text("PLAN DE PARTIDO INDIVIDUAL VIGENTE", 20, y3 + 5);
-    y3 += 9;
-
-    const planItems = [
-      { t: "OBJETIVO DEFENSIVO", v: gk.matchPlan?.defensive || 'Sin definir.', ic: iShield },
-      { t: "OBJETIVO OFENSIVO", v: gk.matchPlan?.offensive || 'Sin definir.', ic: iSwords },
-      { t: "OBJETIVO TÁCTICO", v: gk.matchPlan?.tactical || 'Sin definir.', ic: iTarget },
-      { t: "ASPECTOS CLAVES", v: gk.matchPlan?.keyAspects || 'Sin definir.', ic: iGoal }
-    ];
-
-    planItems.forEach((it, idx) => {
-      const col = idx % 2;
-      const row = Math.floor(idx / 2);
-      const bx = 14 + col * 93;
-      const by = y3 + row * 28;
-      doc.setFillColor(255, 255, 255);
-      doc.setDrawColor(...borderSoft);
-      doc.roundedRect(bx, by, 89, 25, 3, 3, 'FD');
-
-      if (it.ic) doc.addImage(it.ic, 'PNG', bx + 4, by + 3.5, 4.5, 4.5);
-      doc.setTextColor(...navy);
-      doc.setFont("Roboto", "bold");
-      doc.setFontSize(7.5);
-      doc.text(it.t, bx + 10.5, by + 7);
-
-      doc.setTextColor(...textDark);
-      doc.setFont("Roboto", "normal");
-      doc.setFontSize(8);
-      const lines = doc.splitTextToSize(String(it.v), 80).slice(0, 3);
-      doc.text(lines, bx + 4.5, by + 13);
-    });
-    y3 += 60;
-
-    // 2. DECISIÓN TÉCNICA ACTUAL
-    doc.setFillColor(...navy);
-    doc.roundedRect(14, y3, W - 28, 22, 3.5, 3.5, 'F');
+    doc.roundedRect(14, y3, W - 28, 28, 4, 4, 'F');
     doc.setFillColor(...redAtm);
-    doc.roundedRect(14, y3, 4, 22, 1.5, 1.5, 'F');
+    doc.roundedRect(14, y3, 4.5, 28, 2, 2, 'F');
 
     doc.setTextColor(252, 165, 165);
     doc.setFont("Roboto", "bold");
-    doc.setFontSize(7.5);
-    doc.text("DECISIÓN Y RECOMENDACIÓN TÉCNICA ACTUAL", 22, y3 + 6.5);
+    doc.setFontSize(8);
+    doc.text("DECISIÓN Y RECOMENDACIÓN TÉCNICA ACTUAL", 23, y3 + 7.5);
 
     doc.setTextColor(255, 255, 255);
     doc.setFont("Roboto", "bolditalic");
-    doc.setFontSize(11);
-    doc.text((gk.technicalDecision?.title || 'Seguimiento Activo').toUpperCase(), 22, y3 + 13);
+    doc.setFontSize(13);
+    doc.text((gk.technicalDecision?.title || 'Seguimiento Activo').toUpperCase(), 23, y3 + 15);
 
     doc.setFont("Roboto", "normal");
-    doc.setFontSize(8);
+    doc.setFontSize(8.5);
     doc.setTextColor(226, 232, 240);
-    const decReason = doc.splitTextToSize(String(gk.technicalDecision?.reason || 'Evaluación continua según rendimiento semanal.'), W - 42)[0] || '';
-    doc.text(decReason, 22, y3 + 18.5);
-    y3 += 28;
+    const decReasonLines = doc.splitTextToSize(
+      String(gk.technicalDecision?.reason || 'Evaluación continua según rendimiento semanal.'),
+      W - 42
+    ).slice(0, 2);
+    doc.text(decReasonLines, 23, y3 + 21);
+    y3 += 36;
 
-    // 3. VALORACIÓN DE EVOLUCIÓN EN EL TRIMESTRE (4 PILARES DE 1 A 5 + VEREDICTO)
+    // 2. VALORACIÓN DE EVOLUCIÓN EN EL TRIMESTRE (4 PILARES DE 1 A 5)
     doc.setFillColor(...redAtm);
     doc.roundedRect(14, y3, 3.5, 6.5, 1, 1, 'F');
     doc.setTextColor(...textDark);
     doc.setFont("Roboto", "bold");
     doc.setFontSize(11);
     doc.text(`VALORACIÓN EJECUTIVA DEL ${trimLabel}`, 20, y3 + 5);
-    y3 += 9;
+    y3 += 10;
 
     const pilares = [
       { l: 'EVOLUCIÓN TÉCNICA', v: parseInt(informe.trimValTecnica) || 4 },
@@ -1709,45 +1693,49 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
       const px = 14 + i * 46.2;
       doc.setFillColor(255, 255, 255);
       doc.setDrawColor(...borderSoft);
-      doc.roundedRect(px, y3, 43.4, 20, 3, 3, 'FD');
+      doc.roundedRect(px, y3, 43.4, 23, 3.5, 3.5, 'FD');
 
       doc.setTextColor(...textMuted);
       doc.setFont("Roboto", "bold");
-      doc.setFontSize(6.5);
-      doc.text(pil.l, px + 21.7, y3 + 6, { align: 'center' });
+      doc.setFontSize(6.8);
+      doc.text(pil.l, px + 21.7, y3 + 7, { align: 'center' });
 
-      // 5 puntos de nivel
       let dotX = px + 9.7;
       for (let d = 1; d <= 5; d++) {
         if (d <= pil.v) doc.setFillColor(...redAtm); else doc.setFillColor(226, 232, 240);
-        doc.circle(dotX, y3 + 13.5, 2, 'F');
+        doc.circle(dotX, y3 + 15.5, 2.2, 'F');
         dotX += 6;
       }
     });
-    y3 += 25;
+    y3 += 31;
 
-    // Bloques de texto cualitativos del trimestre
+    // 3. BLOQUES CUALITATIVOS AMPLIOS DEL TRIMESTRE
     const drawTrimTextBlock = (title, content) => {
-      const textVal = (content && String(content).trim() !== '') ? String(content).trim() : 'Sin observaciones adicionales registradas en este apartado.';
+      const textVal = (content && String(content).trim() !== '')
+        ? String(content).trim()
+        : 'Sin observaciones adicionales registradas en este apartado.';
       doc.setFont("Roboto", "normal");
-      doc.setFontSize(8.5);
-      const lines = doc.splitTextToSize(textVal, W - 38).slice(0, 5);
-      const boxH = Math.max(19, lines.length * 4.3 + 11);
+      doc.setFontSize(9);
+      const lines = doc.splitTextToSize(textVal, W - 38).slice(0, 8);
+      const boxH = Math.max(32, lines.length * 4.6 + 14);
 
       doc.setFillColor(255, 255, 255);
       doc.setDrawColor(...borderSoft);
-      doc.roundedRect(14, y3, W - 28, boxH, 3, 3, 'FD');
+      doc.roundedRect(14, y3, W - 28, boxH, 3.5, 3.5, 'FD');
+
+      doc.setFillColor(...navy);
+      doc.roundedRect(14, y3, 3.2, boxH, 1.5, 1.5, 'F');
 
       doc.setTextColor(...navy);
       doc.setFont("Roboto", "bold");
-      doc.setFontSize(7.8);
-      doc.text(title.toUpperCase(), 19, y3 + 6.5);
+      doc.setFontSize(8.5);
+      doc.text(title.toUpperCase(), 21, y3 + 7.5);
 
       doc.setTextColor(...textDark);
       doc.setFont("Roboto", "normal");
-      doc.setFontSize(8.5);
-      doc.text(lines, 19, y3 + 12);
-      y3 += boxH + 4;
+      doc.setFontSize(9);
+      doc.text(lines, 21, y3 + 14);
+      y3 += boxH + 6;
     };
 
     drawTrimTextBlock("1. Evolución Global y Logros Consolidados en el Trimestre", informe.trimEvolucion);
@@ -1757,13 +1745,13 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     // Sello Veredicto Global Trimestral
     const veredicto = (informe.valoracionGeneral || 'ALTA').toUpperCase();
     const verColor = veredicto === 'EXCEPCIONAL' ? [16, 185, 129] : veredicto === 'ALTA' ? [39, 46, 97] : veredicto === 'BAJA' ? [203, 53, 36] : [234, 179, 8];
-    if (y3 < H - 30) {
+    if (y3 < H - 28) {
       doc.setFillColor(...verColor);
-      doc.roundedRect(14, y3 + 1, W - 28, 13, 3, 3, 'F');
+      doc.roundedRect(14, y3 + 2, W - 28, 14, 3.5, 3.5, 'F');
       doc.setTextColor(255, 255, 255);
       doc.setFont("Roboto", "bolditalic");
-      doc.setFontSize(10.5);
-      doc.text(`CALIFICACIÓN GLOBAL DEL TRIMESTRE:  ${veredicto}`, W / 2, y3 + 9.2, { align: 'center' });
+      doc.setFontSize(11);
+      doc.text(`CALIFICACIÓN GLOBAL DEL TRIMESTRE:  ${veredicto}`, W / 2, y3 + 10.8, { align: 'center' });
     }
 
     // =========================================================
@@ -1815,7 +1803,6 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
           tY = drawMatchesTableHeader(36);
         }
 
-        // Fila cebra limpia estilo visionOS
         doc.setFillColor(idx % 2 === 0 ? 255 : 246, idx % 2 === 0 ? 255 : 249, idx % 2 === 0 ? 255 : 254);
         doc.rect(14, tY - 3.5, W - 28, 9.5, 'F');
         doc.setDrawColor(...borderSoft);
@@ -1826,35 +1813,29 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
         const mParts = (m.date || '').split('-');
         const mDateStr = mParts.length === 3 ? `${mParts[2]}/${mParts[1]}/${mParts[0]}` : (m.date || '--');
 
-        // Fecha
         doc.setTextColor(...textMuted);
         doc.setFont("Roboto", "bold");
         doc.setFontSize(7.5);
         doc.text(mDateStr, 17, tY + 2.2);
 
-        // Competición + Jornada
         const compLabel = `${m.league || 'Liga'}${m.matchday ? ` (J${m.matchday})` : ''}`;
         doc.setFont("Roboto", "normal");
         doc.text(doc.splitTextToSize(compLabel, 37)[0] || '--', 38, tY + 2.2);
 
-        // Rival con letra
         doc.setTextColor(...textDark);
         doc.setFont("Roboto", "bold");
         const rivStr = rival ? getMatchRivalName(rival, m).toUpperCase() : 'RIVAL';
         doc.text(doc.splitTextToSize(rivStr, 43)[0] || 'RIVAL', 78, tY + 2.2);
 
-        // Campo
         doc.setTextColor(...textMuted);
         doc.setFont("Roboto", "normal");
         doc.text(doc.splitTextToSize(m.field || '--', 28)[0] || '--', 124, tY + 2.2);
 
-        // Resultado
         const hasRes = m.goalsMyTeam !== undefined && m.goalsMyTeam !== '' && m.goalsRival !== undefined && m.goalsRival !== '';
         doc.setTextColor(...textDark);
         doc.setFont("Roboto", "bold");
         doc.text(hasRes ? `${m.goalsMyTeam}-${m.goalsRival}` : 'Pend.', 160, tY + 2.2, { align: 'center' });
 
-        // Condición TIT / SUP (misma lógica exacta de la página 3 del reporte individual)
         let condText = '-';
         if (m.gkStarter && m.gkStarter[gk.id] !== undefined) {
           const isTitular = m.gkStarter[gk.id] === true || String(m.gkStarter[gk.id]) === 'true';
@@ -1866,13 +1847,11 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
         doc.setFont("Roboto", "bold");
         doc.text(condText, 173, tY + 2.2, { align: 'center' });
 
-        // Minutos
         const minsVal = parseInt(m.gkMinutes?.[gk.id]);
         doc.setTextColor(...textDark);
         doc.setFont("Roboto", "bold");
         doc.text(!isNaN(minsVal) ? `${minsVal}'` : '-', 184, tY + 2.2, { align: 'center' });
 
-        // Goles encajados por el portero
         const playedThis = !isNaN(minsVal) && minsVal > 0;
         const geThis = playedThis ? resolveGkGoalsInMatch(m, gk.id) : null;
         if (geThis !== null) {
