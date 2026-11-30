@@ -1029,7 +1029,878 @@ const exportarPDFVectorial = async (gk, matches, rivals, activeSeason, showNotif
 // ==========================================
 // GENERADOR DE PDF MAESTRO (VERSIÓN ÉLITE ESTRUCTURADA - CORRECCIÓN LOGO Y MEDALLA VECTORIAL)
 // ==========================================
-const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotification) => {
+// Generador en alta definición del Gráfico de Telaraña (Radar) para el PDF Trimestral
+const generateRadarChartBase64 = (skills = [], gkName = '') => {
+  const list = (Array.isArray(skills) && skills.length >= 3) ? skills : DUMMY_GOALKEEPER.skills;
+  const canvas = document.createElement('canvas');
+  const W = 760, H = 620;
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  const cx = W / 2;
+  const cy = H / 2 + 12;
+  const maxR = 195;
+  const n = list.length;
+  const fontStack = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+
+  // Fondo cristal azul corporativo ATM
+  const bgGrad = ctx.createLinearGradient(0, 0, W, H);
+  bgGrad.addColorStop(0, '#2E428E');
+  bgGrad.addColorStop(0.55, '#272E61');
+  bgGrad.addColorStop(1, '#1B234E');
+  ctx.fillStyle = bgGrad;
+  ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(0, 0, W, H, 36) : ctx.rect(0, 0, W, H);
+  ctx.fill();
+
+  // Halo central sutil
+  const glow = ctx.createRadialGradient(cx, cy, 15, cx, cy, 240);
+  glow.addColorStop(0, 'rgba(56, 189, 248, 0.22)');
+  glow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+
+  // Niveles concéntricos de la telaraña (25%, 50%, 75%, 100%)
+  [0.25, 0.5, 0.75, 1].forEach((lvl, idx) => {
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const ang = -Math.PI / 2 + (2 * Math.PI * i) / n;
+      const x = cx + maxR * lvl * Math.cos(ang);
+      const y = cy + maxR * lvl * Math.sin(ang);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = idx === 3 ? 'rgba(255,255,255,0.32)' : 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = idx === 3 ? 2 : 1.5;
+    ctx.stroke();
+  });
+
+  // Ejes radiales
+  for (let i = 0; i < n; i++) {
+    const ang = -Math.PI / 2 + (2 * Math.PI * i) / n;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + maxR * Math.cos(ang), cy + maxR * Math.sin(ang));
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  // Polígono de datos del portero
+  const pts = list.map((s, i) => {
+    const ang = -Math.PI / 2 + (2 * Math.PI * i) / n;
+    const val = Math.max(10, Math.min(100, Number(s.A) || 50)) / 100;
+    return {
+      x: cx + maxR * val * Math.cos(ang),
+      y: cy + maxR * val * Math.sin(ang),
+      labelX: cx + (maxR + 48) * Math.cos(ang),
+      labelY: cy + (maxR + 38) * Math.sin(ang),
+      subject: String(s.subject || '').toUpperCase(),
+      score: Number(s.A) || 0
+    };
+  });
+
+  ctx.beginPath();
+  pts.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
+  ctx.closePath();
+  const polyGrad = ctx.createLinearGradient(cx - maxR, cy - maxR, cx + maxR, cy + maxR);
+  polyGrad.addColorStop(0, 'rgba(56, 189, 248, 0.48)');
+  polyGrad.addColorStop(1, 'rgba(203, 53, 36, 0.42)');
+  ctx.fillStyle = polyGrad;
+  ctx.fill();
+  ctx.strokeStyle = '#38BDF8';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  // Vértices brillantes y etiquetas con nota
+  pts.forEach((p) => {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#0284C7';
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#E2E8F0';
+    ctx.font = `800 18px ${fontStack}`;
+    ctx.fillText(p.subject, p.labelX, p.labelY - 11);
+
+    ctx.fillStyle = '#38BDF8';
+    ctx.font = `900 22px ${fontStack}`;
+    ctx.fillText(`${p.score}`, p.labelX, p.labelY + 13);
+  });
+
+  return canvas.toDataURL('image/png');
+};
+
+// Cálculo centralizado de todas las estadísticas del portero hasta el momento para el Informe Trimestral
+const computeGkFullTrimestralStats = (gk, matches = [], todayStr = getLocalTodayStr()) => {
+  const normalizeStr = (str) => (str || '').toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+  const getMatchDuration = (teamName) => {
+    const t = normalizeStr(teamName);
+    if (t.includes('juvenil') || t.includes('aficionado') || t.includes('primer equipo')) return 90;
+    if (t.includes('cadete')) return 80;
+    if (t.includes('infantil')) return 70;
+    if (t.includes('prebenjamin')) return 40;
+    if (t.includes('alevin') || t.includes('benjamin')) return 50;
+    return 90;
+  };
+
+  if (!gk) {
+    return {
+      minutes: 0, starts: 0, subs: 0, played: 0, callUps: 0, teamMatches: 0, teamMinutes: 0,
+      goalsConceded: 0, cleanSheets: 0, penaltiesSaved: 0, penaltiesFaced: 0, avgGoals: '0.00',
+      minsPercent: 0, startsPercent: 0, subsPercent: 0, goalsPercent: 0, cleanSheetsPercent: 0, penaltiesPercent: 0,
+      callUpsPercent: 0, playedPercent: 0, gkMatchesAll: []
+    };
+  }
+
+  const gkTeamNorm = normalizeStr(gk.team);
+  const minsPerMatch = getMatchDuration(gk.team);
+
+  const pastTeamMatches = matches.filter(m => normalizeStr(m.myTeam) === gkTeamNorm && isMatchPlayed(m, todayStr));
+  const pastGkMatches = matches.filter(m => m.goalkeeperIds?.includes(gk.id) && isMatchPlayed(m, todayStr));
+  const hasDynamic = pastTeamMatches.length > 0 || pastGkMatches.length > 0;
+
+  let dMins = 0, dStarts = 0, dSubs = 0, dGoals = 0, dClean = 0, dCallUps = 0, dPenSaved = 0, dPenFaced = 0;
+
+  pastGkMatches.forEach((m) => {
+    dCallUps += 1;
+    const minsJugados = parseInt(m.gkMinutes?.[gk.id]);
+    if (!isNaN(minsJugados) && minsJugados > 0) {
+      dMins += minsJugados;
+      const isTit = m.gkStarter?.[gk.id] === true || String(m.gkStarter?.[gk.id]) === 'true';
+      if (isTit) dStarts += 1; else dSubs += 1;
+
+      const gEnc = resolveGkGoalsInMatch(m, gk.id);
+      dGoals += gEnc;
+      if (gEnc === 0) dClean += 1;
+
+      const pS = parseInt(m.gkPenaltiesSaved?.[gk.id]);
+      const pF = parseInt(m.gkPenaltiesFaced?.[gk.id]);
+      if (!isNaN(pS)) dPenSaved += pS;
+      if (!isNaN(pF)) dPenFaced += pF;
+    }
+  });
+
+  const teamMatches = hasDynamic ? Math.max(pastTeamMatches.length, dCallUps) : (parseInt(gk.stats?.teamMatches) || 0);
+  const teamMinutes = hasDynamic ? (teamMatches * minsPerMatch) : (parseInt(gk.stats?.teamMinutes) || 0);
+  const minutes = hasDynamic ? dMins : (parseInt(gk.stats?.minutes) || 0);
+  const starts = hasDynamic ? dStarts : (parseInt(gk.stats?.starts) || 0);
+  const subs = hasDynamic ? dSubs : (parseInt(gk.stats?.subs) || 0);
+  const played = starts + subs;
+  const callUps = hasDynamic ? dCallUps : (parseInt(gk.stats?.calledUpMatches) || 0);
+  const goalsConceded = hasDynamic ? dGoals : (parseInt(gk.stats?.goalsConceded) || 0);
+  const cleanSheets = hasDynamic ? dClean : (parseInt(gk.stats?.cleanSheets) || 0);
+  const penaltiesSaved = hasDynamic ? dPenSaved : (parseInt(gk.stats?.penaltiesSaved) || 0);
+  const penaltiesFaced = hasDynamic ? dPenFaced : (parseInt(gk.stats?.penaltiesFaced) || 0);
+
+  const safeTM = teamMatches > 0 ? teamMatches : 1;
+  const safeTMin = teamMinutes > 0 ? teamMinutes : 1;
+  const safePlayed = played > 0 ? played : 1;
+
+  const gkMatchesAll = [...matches]
+    .filter(m => m.goalkeeperIds?.includes(gk.id))
+    .sort((a, b) => new Date(b.date) - new Date(a.date));
+
+  return {
+    minutes,
+    starts,
+    subs,
+    played,
+    callUps,
+    teamMatches,
+    teamMinutes,
+    goalsConceded,
+    cleanSheets,
+    penaltiesSaved,
+    penaltiesFaced,
+    avgGoals: played > 0 ? (goalsConceded / played).toFixed(2) : '0.00',
+    minsPercent: teamMinutes > 0 ? Math.min(100, Math.round((minutes / safeTMin) * 100)) : 0,
+    startsPercent: teamMatches > 0 ? Math.min(100, Math.round((starts / safeTM) * 100)) : 0,
+    subsPercent: teamMatches > 0 ? Math.min(100, Math.round((subs / safeTM) * 100)) : 0,
+    goalsPercent: played > 0 ? Math.min(100, Math.round((goalsConceded / safePlayed) * 50)) : 0,
+    cleanSheetsPercent: played > 0 ? Math.min(100, Math.round((cleanSheets / safePlayed) * 100)) : 0,
+    penaltiesPercent: penaltiesFaced > 0 ? Math.min(100, Math.round((penaltiesSaved / penaltiesFaced) * 100)) : 0,
+    callUpsPercent: teamMatches > 0 ? Math.min(100, Math.round((callUps / safeTM) * 100)) : 0,
+    playedPercent: teamMatches > 0 ? Math.min(100, Math.round((played / safeTM) * 100)) : 0,
+    gkMatchesAll
+  };
+};
+
+// ==========================================
+// EXPORTADOR EXCLUSIVO DOSSIER TRIMESTRAL VISION OS (4+ PÁGINAS)
+// ==========================================
+const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = [], activeSeason = '2026/27', showNotification) => {
+  try {
+    if (showNotification) showNotification("Generando Dossier Trimestral Espectacular visionOS...", "success");
+    const jspdfModule = await loadJsPDF();
+    const doc = new jspdfModule.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    await loadCustomFonts(doc);
+
+    const safeImgLoad = (url) => new Promise((resolve) => {
+      if (!url) return resolve(null);
+      const img = new Image();
+      img.crossOrigin = "Anonymous";
+      img.onload = () => {
+        try {
+          const c = document.createElement('canvas');
+          c.width = img.width; c.height = img.height;
+          c.getContext('2d').drawImage(img, 0, 0);
+          resolve(c.toDataURL('image/png'));
+        } catch (e) { resolve(null); }
+      };
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+
+    const st = computeGkFullTrimestralStats(gk, matches);
+    const radarB64 = generateRadarChartBase64(gk.skills, gk.name);
+    const [photoB64, atmShieldB64, iShield, iSwords, iTarget, iGoal, iCalendar, iPin, iActivity] = await Promise.all([
+      loadGkPhotoBase64(gk.photoUrl, gk.name, false),
+      safeImgLoad(ESCUDO_ATM_URL),
+      loadIconB64('shield', '#CB3524'),
+      loadIconB64('swords', '#10b981'),
+      loadIconB64('target', '#0284c7'),
+      loadIconB64('goal', '#d97706'),
+      loadIconB64('calendar', '#272E61'),
+      loadIconB64('mapPin', '#CB3524'),
+      loadIconB64('activity', '#10b981')
+    ]);
+
+    const W = 210, H = 297;
+    const navy = [39, 46, 97];       // #272E61 Azul Oficial ATM
+    const royal = [35, 65, 148];     // #234194 Azul Real
+    const redAtm = [203, 53, 36];    // #CB3524 Rojo Corporativo ATM
+    const bgLight = [242, 245, 252]; // #F2F5FC Fondo visionOS
+    const textDark = [24, 34, 75];
+    const textMuted = [100, 116, 139];
+    const borderSoft = [219, 228, 243];
+
+    const trimLabel = (informe.trimestrePeriodo || '1º TRIMESTRE').toUpperCase();
+    const seasonLabel = informe.trimTemporada || activeSeason || '2026/27';
+    const fParts = (informe.fecha || '').split('-');
+    const fechaFmt = fParts.length === 3 ? `${fParts[2]}/${fParts[1]}/${fParts[0]}` : (informe.fecha || '');
+    const parsedBirth = parseInt(gk.birthYear);
+    const computedAge = (!isNaN(parsedBirth) && parsedBirth > 1950) ? (new Date().getFullYear() - parsedBirth) : (gk.age || '--');
+    const formVal = Number(parseFloat(gk.form || 5.0)).toFixed(1);
+
+    // Helper Cabecera Institucional reutilizable en páginas interiores
+    const drawInteriorHeader = (sectionSub, pageNum) => {
+      doc.setFillColor(...bgLight);
+      doc.rect(0, 0, W, H, 'F');
+
+      // Barra superior corporativa visionOS
+      doc.setFillColor(...navy);
+      doc.rect(0, 0, W, 28, 'F');
+      doc.setFillColor(...redAtm);
+      doc.rect(0, 0, W, 2.2, 'F');
+
+      // Medallón perla escudo ATM
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(14, 6, 16, 16, 3.5, 3.5, 'F');
+      if (atmShieldB64) doc.addImage(atmShieldB64, 'PNG', 16, 8, 12, 12);
+
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("Roboto", "bolditalic");
+      doc.setFontSize(14);
+      doc.text(`INFORME TRIMESTRAL · ${gk.name.toUpperCase()}`, 34, 14);
+
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(8);
+      doc.setTextColor(186, 230, 253);
+      doc.text(`${sectionSub.toUpperCase()}  •  ${gk.team || 'ACADEMIA'}  •  TEMP. ${seasonLabel}`, 34, 20);
+
+      // Píldora derecha Trimestre
+      doc.setFillColor(...redAtm);
+      doc.roundedRect(W - 52, 8.5, 38, 11, 3, 3, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(8);
+      doc.setFont("Roboto", "bold");
+      doc.text(trimLabel, W - 33, 15.3, { align: 'center' });
+
+      // Pie de página sutil
+      doc.setDrawColor(...borderSoft);
+      doc.setLineWidth(0.3);
+      doc.line(14, H - 12, W - 14, H - 12);
+      doc.setTextColor(...textMuted);
+      doc.setFontSize(7);
+      doc.setFont("Roboto", "bold");
+      doc.text("CLUB ATLÉTICO DE MADRID · DEPARTAMENTO DE PORTEROS · DOSSIER OFICIAL", 14, H - 7.5);
+      doc.text(`PÁG. ${pageNum}`, W - 14, H - 7.5, { align: 'right' });
+    };
+
+    // =========================================================
+    // PÁGINA 1: PORTADA ESPECTACULAR VISION OS CORPORATIVA ATM
+    // =========================================================
+    doc.setFillColor(26, 35, 78);
+    doc.rect(0, 0, W, H, 'F');
+
+    // Bloques diagonales sutiles estilo visionOS / Metropolitano
+    doc.setFillColor(39, 46, 97);
+    doc.triangle(0, 0, W, 0, 0, 145, 'F');
+    doc.setFillColor(181, 36, 33);
+    doc.rect(0, 0, W, 4, 'F');
+
+    // Dorsal monumental de marca de agua
+    doc.setTextColor(34, 48, 102);
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(230);
+    doc.text(String(gk.number || '1'), W - 16, 175, { align: 'right' });
+
+    // Cabecera superior de portada: Píldora + Medallón Perla Escudo ATM
+    doc.setFillColor(46, 66, 142);
+    doc.setDrawColor(96, 165, 250);
+    doc.setLineWidth(0.4);
+    doc.roundedRect(16, 16, 108, 11, 5.5, 5.5, 'FD');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(8);
+    doc.text(`DOSSIER INTEGRAL  •  ${trimLabel}  •  ${seasonLabel}`, 70, 22.8, { align: 'center' });
+
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(W - 38, 13, 22, 22, 5, 5, 'F');
+    if (atmShieldB64) doc.addImage(atmShieldB64, 'PNG', W - 35.5, 15.5, 17, 17);
+
+    // Retrato central fundido del portero en marco estudio visionOS
+    doc.setFillColor(35, 56, 122);
+    doc.setDrawColor(125, 211, 252);
+    doc.setLineWidth(0.5);
+    doc.roundedRect(35, 42, 140, 148, 8, 8, 'FD');
+    if (photoB64) {
+      doc.addImage(photoB64, 'PNG', 37, 44, 136, 144);
+    }
+
+    // Etiqueta flotante de Estado de Forma sobre la portada
+    doc.setFillColor(16, 185, 129);
+    doc.roundedRect(142, 49, 27, 12, 3.5, 3.5, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(6.5);
+    doc.text("FORMA", 155.5, 53.5, { align: 'center' });
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(11);
+    doc.text(`${formVal}/10`, 155.5, 59.2, { align: 'center' });
+
+    // Bloque tipográfico principal de portada
+    doc.setTextColor(251, 191, 36);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(10.5);
+    if (typeof doc.setCharSpace === 'function') doc.setCharSpace(2.2);
+    doc.text("EVALUACIÓN TRIMESTRAL DE RENDIMIENTO", W / 2, 204, { align: 'center' });
+    if (typeof doc.setCharSpace === 'function') doc.setCharSpace(0);
+
+    // Nombre del portero auto-escalable
+    const coverName = `${gk.number ? `#${gk.number} ` : ''}${gk.name.toUpperCase()}`;
+    let coverNameSize = 30;
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(coverNameSize);
+    while (doc.getTextWidth(coverName) > 176 && coverNameSize > 16) {
+      coverNameSize -= 1;
+      doc.setFontSize(coverNameSize);
+    }
+    doc.setTextColor(255, 255, 255);
+    doc.text(coverName, W / 2, 217, { align: 'center' });
+
+    // Píldora Rojiblanca Categoría + Competición + Fecha
+    const subCover = `${(gk.team || 'CANTERA ATM').toUpperCase()}  •  ${(gk.league || 'COMPETICIÓN OFICIAL').toUpperCase()}  •  ${fechaFmt}`;
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(8.5);
+    const subW = Math.min(180, doc.getTextWidth(subCover) + 14);
+    doc.setFillColor(...redAtm);
+    doc.roundedRect((W - subW) / 2, 223, subW, 8.5, 4, 4, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.text(subCover, W / 2, 228.5, { align: 'center', maxWidth: 174 });
+
+    // Tarjeta Cristal Inferior con 5 KPIs acumulados en Portada
+    doc.setFillColor(30, 44, 96);
+    doc.setDrawColor(148, 163, 184);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(16, 240, W - 32, 34, 5, 5, 'FD');
+
+    const coverKpis = [
+      { l: 'MINUTOS', v: String(st.minutes), c: [56, 189, 248] },
+      { l: 'PARTIDOS (TIT)', v: `${st.played} (${st.starts})`, c: [255, 255, 255] },
+      { l: 'SUPLENCIAS', v: String(st.subs), c: [196, 181, 253] },
+      { l: 'PORTERÍAS A 0', v: String(st.cleanSheets), c: [52, 211, 153] },
+      { l: 'GOLES ENC.', v: String(st.goalsConceded), c: [252, 165, 165] }
+    ];
+    const colW = (W - 32) / 5;
+    coverKpis.forEach((k, idx) => {
+      const kx = 16 + idx * colW + colW / 2;
+      if (idx > 0) {
+        doc.setDrawColor(71, 85, 135);
+        doc.line(16 + idx * colW, 246, 16 + idx * colW, 268);
+      }
+      doc.setTextColor(...k.c);
+      doc.setFont("Roboto", "bolditalic");
+      doc.setFontSize(17);
+      doc.text(k.v, kx, 256, { align: 'center' });
+      doc.setTextColor(203, 213, 225);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(6.8);
+      doc.text(k.l, kx, 265, { align: 'center' });
+    });
+
+    doc.setTextColor(148, 163, 184);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(7.5);
+    doc.text("DEPARTAMENTO DE PORTEROS  •  CLUB ATLÉTICO DE MADRID", W / 2, 286, { align: 'center' });
+
+    // =========================================================
+    // PÁGINA 2: CABECERA DEL PORTERO + DONUTS + TELARAÑA (RADAR)
+    // =========================================================
+    doc.addPage();
+    drawInteriorHeader("Radiografía Estadística y Telaraña Técnica", 2);
+
+    // 1. CABECERA DE IDENTIDAD DEL PORTERO (VISION OS NAVY CARD)
+    doc.setFillColor(...navy);
+    doc.roundedRect(14, 34, W - 28, 38, 4.5, 4.5, 'F');
+
+    // Foto miniatura en cabecera
+    doc.setFillColor(51, 88, 158);
+    doc.roundedRect(18, 38, 26, 30, 3, 3, 'F');
+    if (photoB64) doc.addImage(photoB64, 'PNG', 18, 38, 26, 30);
+
+    doc.setTextColor(125, 211, 252);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(7.5);
+    doc.text("FICHA TÉCNICA OFICIAL DEL PORTERO", 49, 43);
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(17);
+    doc.text(`${gk.number ? `#${gk.number} · ` : ''}${gk.name.toUpperCase()}`, 49, 51.5);
+
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(8.5);
+    doc.setTextColor(226, 232, 240);
+    doc.text(`${gk.team || 'Academia'}  |  ${gk.league || 'Liga'} ${gk.group ? `(${gk.group})` : ''}`, 49, 58);
+
+    doc.setFontSize(8);
+    doc.setTextColor(186, 230, 253);
+    doc.text(
+      `Nac.: ${(gk.nationality || 'España').toUpperCase()}   •   Edad: ${computedAge} años (${gk.birthYear || '--'})   •   Pie: ${gk.foot || 'Derecho'}   •   Mano: ${gk.hand || 'Derecha'}`,
+      49,
+      65.5
+    );
+
+    // Caja derecha Estado de Forma + Convocatorias
+    doc.setFillColor(26, 34, 76);
+    doc.setDrawColor(56, 189, 248);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(W - 54, 38, 36, 30, 3.5, 3.5, 'FD');
+    doc.setTextColor(148, 163, 184);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(6.5);
+    doc.text("ESTADO DE FORMA", W - 36, 44, { align: 'center' });
+    doc.setTextColor(52, 211, 153);
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(18);
+    doc.text(formVal, W - 36, 54.5, { align: 'center' });
+    doc.setTextColor(226, 232, 240);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(7);
+    doc.text(`Conv: ${st.callUps}/${st.teamMatches} (${st.callUpsPercent}%)`, W - 36, 63.5, { align: 'center' });
+
+    // 2. BLOQUE BENTO DE 6 ESTADÍSTICAS CON GRÁFICOS DONUT
+    doc.setFillColor(...redAtm);
+    doc.roundedRect(14, 78, 3.5, 6.5, 1, 1, 'F');
+    doc.setTextColor(...textDark);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(11);
+    doc.text("RENDIMIENTO ACUMULADO DE COMPETICIÓN (HASTA LA FECHA)", 20, 83);
+
+    const drawTrimStatCard = (x, y, title, val, sub, hexColor, pct) => {
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(...borderSoft);
+      doc.setLineWidth(0.4);
+      doc.roundedRect(x, y, 57.3, 28, 3.5, 3.5, 'FD');
+
+      doc.setTextColor(...textMuted);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(7.3);
+      doc.text(title.toUpperCase(), x + 4.5, y + 7.5);
+
+      doc.setTextColor(...textDark);
+      doc.setFont("Roboto", "bolditalic");
+      doc.setFontSize(17);
+      doc.text(String(val), x + 4.5, y + 18);
+
+      doc.setTextColor(...textMuted);
+      doc.setFont("Roboto", "normal");
+      doc.setFontSize(6.8);
+      doc.text(sub, x + 4.5, y + 24.5);
+
+      const donutImg = generateDonutBase64(pct, hexColor, false);
+      doc.addImage(donutImg, 'PNG', x + 37.5, y + 8.5, 16, 16);
+    };
+
+    const sRow1Y = 87;
+    drawTrimStatCard(14, sRow1Y, "Minutos Jugados", st.minutes, `de ${st.teamMinutes} min. equipo`, "#0284c7", st.minsPercent);
+    drawTrimStatCard(76.3, sRow1Y, "Partidos Titular", st.starts, `${st.starts} de ${st.teamMatches} part.`, "#4f46e5", st.startsPercent);
+    drawTrimStatCard(138.6, sRow1Y, "Suplencias", st.subs, `${st.subs} de ${st.teamMatches} part.`, "#7c3aed", st.subsPercent);
+
+    const sRow2Y = 118.5;
+    drawTrimStatCard(14, sRow2Y, "Porterías a Cero", st.cleanSheets, `${st.cleanSheets} en ${st.played} jugados`, "#10b981", st.cleanSheetsPercent);
+    drawTrimStatCard(76.3, sRow2Y, "Goles Encajados", st.goalsConceded, `Promedio: ${st.avgGoals} g/p`, "#CB3524", st.goalsPercent);
+    drawTrimStatCard(138.6, sRow2Y, "Penaltis Parados", `${st.penaltiesSaved}/${st.penaltiesFaced}`, "Efectividad penaltis", "#0891b2", st.penaltiesPercent);
+
+    // Franja resumen de participación global
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(...borderSoft);
+    doc.roundedRect(14, 150, W - 28, 12, 3, 3, 'FD');
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(8);
+    doc.setTextColor(...navy);
+    doc.text(
+      `PARTICIPACIÓN GLOBAL:   Convocatorias: ${st.callUps}/${st.teamMatches} (${st.callUpsPercent}%)    •    Partidos Disputados: ${st.played}/${st.teamMatches} (${st.playedPercent}%)    •    Cuota de Minutos: ${st.minsPercent}%`,
+      W / 2,
+      157.5,
+      { align: 'center' }
+    );
+
+    // 3. SECCIÓN TELARAÑA TÉCNICA (RADAR) + DESGLOSE DE ATRIBUTOS
+    doc.setFillColor(...royal);
+    doc.roundedRect(14, 168, 3.5, 6.5, 1, 1, 'F');
+    doc.setTextColor(...textDark);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(11);
+    doc.text("TELARAÑA DE ATRIBUTOS TÉCNICOS Y PERFIL DEL PORTERO", 20, 173);
+
+    if (radarB64) {
+      doc.addImage(radarB64, 'PNG', 14, 177, 108, 88);
+    }
+
+    // Panel derecho con barras de los 5 atributos de la telaraña
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(...borderSoft);
+    doc.roundedRect(126, 177, 70, 88, 4, 4, 'FD');
+
+    doc.setTextColor(...navy);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(8.5);
+    doc.text("DESGLOSE DE ATRIBUTOS", 132, 185.5);
+    doc.setDrawColor(...borderSoft);
+    doc.line(132, 188, 190, 188);
+
+    const skillsArr = (Array.isArray(gk.skills) && gk.skills.length > 0) ? gk.skills : DUMMY_GOALKEEPER.skills;
+    let skY = 196;
+    skillsArr.slice(0, 5).forEach((sk) => {
+      const val = Math.max(0, Math.min(100, Number(sk.A) || 0));
+      doc.setTextColor(...textDark);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(8);
+      doc.text(String(sk.subject || '').toUpperCase(), 132, skY);
+
+      doc.setTextColor(...royal);
+      doc.setFont("Roboto", "bolditalic");
+      doc.text(`${val}/100`, 190, skY, { align: 'right' });
+
+      // Barra de progreso
+      doc.setFillColor(226, 232, 240);
+      doc.roundedRect(132, skY + 2, 58, 3.2, 1.5, 1.5, 'F');
+      if (val > 0) {
+        doc.setFillColor(val >= 80 ? 16 : 39, val >= 80 ? 185 : 46, val >= 80 ? 129 : 97);
+        doc.roundedRect(132, skY + 2, (58 * val) / 100, 3.2, 1.5, 1.5, 'F');
+      }
+      skY += 13.5;
+    });
+
+    // Media técnica al pie del desglose
+    const avgSkill = Math.round(skillsArr.reduce((acc, s) => acc + (Number(s.A) || 0), 0) / (skillsArr.length || 1));
+    doc.setFillColor(...navy);
+    doc.roundedRect(132, 253, 58, 8.5, 2.5, 2.5, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(7.5);
+    doc.text(`MEDIA TÉCNICA GLOBAL: ${avgSkill}/100`, 161, 258.5, { align: 'center' });
+
+    // =========================================================
+    // PÁGINA 3: PLAN DE PARTIDO, DECISIÓN TÉCNICA Y BALANCE TRIMESTRAL
+    // =========================================================
+    doc.addPage();
+    drawInteriorHeader("Plan de Partido, Decisión Técnica y Balance Trimestral", 3);
+
+    let y3 = 35;
+
+    // 1. PLAN DE PARTIDO INDIVIDUAL (4 CAJAS BENTO)
+    doc.setFillColor(...navy);
+    doc.roundedRect(14, y3, 3.5, 6.5, 1, 1, 'F');
+    doc.setTextColor(...textDark);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(11);
+    doc.text("PLAN DE PARTIDO INDIVIDUAL VIGENTE", 20, y3 + 5);
+    y3 += 9;
+
+    const planItems = [
+      { t: "OBJETIVO DEFENSIVO", v: gk.matchPlan?.defensive || 'Sin definir.', ic: iShield },
+      { t: "OBJETIVO OFENSIVO", v: gk.matchPlan?.offensive || 'Sin definir.', ic: iSwords },
+      { t: "OBJETIVO TÁCTICO", v: gk.matchPlan?.tactical || 'Sin definir.', ic: iTarget },
+      { t: "ASPECTOS CLAVES", v: gk.matchPlan?.keyAspects || 'Sin definir.', ic: iGoal }
+    ];
+
+    planItems.forEach((it, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const bx = 14 + col * 93;
+      const by = y3 + row * 28;
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(...borderSoft);
+      doc.roundedRect(bx, by, 89, 25, 3, 3, 'FD');
+
+      if (it.ic) doc.addImage(it.ic, 'PNG', bx + 4, by + 3.5, 4.5, 4.5);
+      doc.setTextColor(...navy);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(7.5);
+      doc.text(it.t, bx + 10.5, by + 7);
+
+      doc.setTextColor(...textDark);
+      doc.setFont("Roboto", "normal");
+      doc.setFontSize(8);
+      const lines = doc.splitTextToSize(String(it.v), 80).slice(0, 3);
+      doc.text(lines, bx + 4.5, by + 13);
+    });
+    y3 += 60;
+
+    // 2. DECISIÓN TÉCNICA ACTUAL
+    doc.setFillColor(...navy);
+    doc.roundedRect(14, y3, W - 28, 22, 3.5, 3.5, 'F');
+    doc.setFillColor(...redAtm);
+    doc.roundedRect(14, y3, 4, 22, 1.5, 1.5, 'F');
+
+    doc.setTextColor(252, 165, 165);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(7.5);
+    doc.text("DECISIÓN Y RECOMENDACIÓN TÉCNICA ACTUAL", 22, y3 + 6.5);
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(11);
+    doc.text((gk.technicalDecision?.title || 'Seguimiento Activo').toUpperCase(), 22, y3 + 13);
+
+    doc.setFont("Roboto", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(226, 232, 240);
+    const decReason = doc.splitTextToSize(String(gk.technicalDecision?.reason || 'Evaluación continua según rendimiento semanal.'), W - 42)[0] || '';
+    doc.text(decReason, 22, y3 + 18.5);
+    y3 += 28;
+
+    // 3. VALORACIÓN DE EVOLUCIÓN EN EL TRIMESTRE (4 PILARES DE 1 A 5 + VEREDICTO)
+    doc.setFillColor(...redAtm);
+    doc.roundedRect(14, y3, 3.5, 6.5, 1, 1, 'F');
+    doc.setTextColor(...textDark);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(11);
+    doc.text(`VALORACIÓN EJECUTIVA DEL ${trimLabel}`, 20, y3 + 5);
+    y3 += 9;
+
+    const pilares = [
+      { l: 'EVOLUCIÓN TÉCNICA', v: parseInt(informe.trimValTecnica) || 4 },
+      { l: 'MADUREZ TÁCTICA', v: parseInt(informe.trimValTactica) || 4 },
+      { l: 'CONDICIÓN FÍSICA', v: parseInt(informe.trimValFisica) || 4 },
+      { l: 'ACTITUD Y MENTALIDAD', v: parseInt(informe.trimValMental) || 4 }
+    ];
+
+    pilares.forEach((pil, i) => {
+      const px = 14 + i * 46.2;
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(...borderSoft);
+      doc.roundedRect(px, y3, 43.4, 20, 3, 3, 'FD');
+
+      doc.setTextColor(...textMuted);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(6.5);
+      doc.text(pil.l, px + 21.7, y3 + 6, { align: 'center' });
+
+      // 5 puntos de nivel
+      let dotX = px + 9.7;
+      for (let d = 1; d <= 5; d++) {
+        if (d <= pil.v) doc.setFillColor(...redAtm); else doc.setFillColor(226, 232, 240);
+        doc.circle(dotX, y3 + 13.5, 2, 'F');
+        dotX += 6;
+      }
+    });
+    y3 += 25;
+
+    // Bloques de texto cualitativos del trimestre
+    const drawTrimTextBlock = (title, content) => {
+      const textVal = (content && String(content).trim() !== '') ? String(content).trim() : 'Sin observaciones adicionales registradas en este apartado.';
+      doc.setFont("Roboto", "normal");
+      doc.setFontSize(8.5);
+      const lines = doc.splitTextToSize(textVal, W - 38).slice(0, 5);
+      const boxH = Math.max(19, lines.length * 4.3 + 11);
+
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(...borderSoft);
+      doc.roundedRect(14, y3, W - 28, boxH, 3, 3, 'FD');
+
+      doc.setTextColor(...navy);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(7.8);
+      doc.text(title.toUpperCase(), 19, y3 + 6.5);
+
+      doc.setTextColor(...textDark);
+      doc.setFont("Roboto", "normal");
+      doc.setFontSize(8.5);
+      doc.text(lines, 19, y3 + 12);
+      y3 += boxH + 4;
+    };
+
+    drawTrimTextBlock("1. Evolución Global y Logros Consolidados en el Trimestre", informe.trimEvolucion);
+    drawTrimTextBlock("2. Aspectos Prioritarios a Potenciar", informe.trimAspectosMejora);
+    drawTrimTextBlock("3. Hoja de Ruta y Objetivos para el Próximo Trimestre", informe.trimObjetivosProx);
+
+    // Sello Veredicto Global Trimestral
+    const veredicto = (informe.valoracionGeneral || 'ALTA').toUpperCase();
+    const verColor = veredicto === 'EXCEPCIONAL' ? [16, 185, 129] : veredicto === 'ALTA' ? [39, 46, 97] : veredicto === 'BAJA' ? [203, 53, 36] : [234, 179, 8];
+    if (y3 < H - 30) {
+      doc.setFillColor(...verColor);
+      doc.roundedRect(14, y3 + 1, W - 28, 13, 3, 3, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("Roboto", "bolditalic");
+      doc.setFontSize(10.5);
+      doc.text(`CALIFICACIÓN GLOBAL DEL TRIMESTRE:  ${veredicto}`, W / 2, y3 + 9.2, { align: 'center' });
+    }
+
+    // =========================================================
+    // PÁGINA 4+: HISTORIAL COMPLETO DE PARTIDOS DEL PORTERO
+    // =========================================================
+    let currentPageNum = 4;
+    doc.addPage();
+    drawInteriorHeader("Registro Oficial de Partidos y Actuaciones", currentPageNum);
+
+    const drawMatchesTableHeader = (startY) => {
+      doc.setFillColor(...navy);
+      doc.roundedRect(14, startY, W - 28, 9.5, 2.5, 2.5, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(7.5);
+      doc.text("FECHA", 17, startY + 6.2);
+      doc.text("COMPETICIÓN", 38, startY + 6.2);
+      doc.text("RIVAL", 78, startY + 6.2);
+      doc.text("CAMPO", 124, startY + 6.2);
+      doc.text("RES.", 160, startY + 6.2, { align: 'center' });
+      doc.text("COND.", 173, startY + 6.2, { align: 'center' });
+      doc.text("MIN.", 184, startY + 6.2, { align: 'center' });
+      doc.text("G.E.", 192.5, startY + 6.2, { align: 'center' });
+      return startY + 12.5;
+    };
+
+    if (iCalendar) doc.addImage(iCalendar, 'PNG', 14, 33.5, 5.5, 5.5);
+    doc.setTextColor(...textDark);
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(13);
+    doc.text(`HISTORIAL COMPLETO DE PARTIDOS (${st.gkMatchesAll.length} CONVOCATORIAS)`, 21.5, 38);
+
+    let tY = drawMatchesTableHeader(43);
+
+    if (st.gkMatchesAll.length === 0) {
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(...borderSoft);
+      doc.roundedRect(14, tY, W - 28, 18, 3, 3, 'FD');
+      doc.setTextColor(...textMuted);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(9);
+      doc.text("No existen partidos registrados en el calendario para este portero.", W / 2, tY + 10.5, { align: 'center' });
+    } else {
+      st.gkMatchesAll.forEach((m, idx) => {
+        if (tY > H - 24) {
+          currentPageNum += 1;
+          doc.addPage();
+          drawInteriorHeader("Registro Oficial de Partidos (Continuación)", currentPageNum);
+          tY = drawMatchesTableHeader(36);
+        }
+
+        // Fila cebra limpia estilo visionOS
+        doc.setFillColor(idx % 2 === 0 ? 255 : 246, idx % 2 === 0 ? 255 : 249, idx % 2 === 0 ? 255 : 254);
+        doc.rect(14, tY - 3.5, W - 28, 9.5, 'F');
+        doc.setDrawColor(...borderSoft);
+        doc.setLineWidth(0.25);
+        doc.line(14, tY + 6, W - 14, tY + 6);
+
+        const rival = rivals.find(r => r.id === m.rivalId);
+        const mParts = (m.date || '').split('-');
+        const mDateStr = mParts.length === 3 ? `${mParts[2]}/${mParts[1]}/${mParts[0]}` : (m.date || '--');
+
+        // Fecha
+        doc.setTextColor(...textMuted);
+        doc.setFont("Roboto", "bold");
+        doc.setFontSize(7.5);
+        doc.text(mDateStr, 17, tY + 2.2);
+
+        // Competición + Jornada
+        const compLabel = `${m.league || 'Liga'}${m.matchday ? ` (J${m.matchday})` : ''}`;
+        doc.setFont("Roboto", "normal");
+        doc.text(doc.splitTextToSize(compLabel, 37)[0] || '--', 38, tY + 2.2);
+
+        // Rival con letra
+        doc.setTextColor(...textDark);
+        doc.setFont("Roboto", "bold");
+        const rivStr = rival ? getMatchRivalName(rival, m).toUpperCase() : 'RIVAL';
+        doc.text(doc.splitTextToSize(rivStr, 43)[0] || 'RIVAL', 78, tY + 2.2);
+
+        // Campo
+        doc.setTextColor(...textMuted);
+        doc.setFont("Roboto", "normal");
+        doc.text(doc.splitTextToSize(m.field || '--', 28)[0] || '--', 124, tY + 2.2);
+
+        // Resultado
+        const hasRes = m.goalsMyTeam !== undefined && m.goalsMyTeam !== '' && m.goalsRival !== undefined && m.goalsRival !== '';
+        doc.setTextColor(...textDark);
+        doc.setFont("Roboto", "bold");
+        doc.text(hasRes ? `${m.goalsMyTeam}-${m.goalsRival}` : 'Pend.', 160, tY + 2.2, { align: 'center' });
+
+        // Condición TIT / SUP (misma lógica exacta de la página 3 del reporte individual)
+        let condText = '-';
+        if (m.gkStarter && m.gkStarter[gk.id] !== undefined) {
+          const isTitular = m.gkStarter[gk.id] === true || String(m.gkStarter[gk.id]) === 'true';
+          condText = isTitular ? 'TIT' : 'SUP';
+        }
+        if (condText === 'TIT') doc.setTextColor(16, 185, 129);
+        else if (condText === 'SUP') doc.setTextColor(249, 115, 22);
+        else doc.setTextColor(...textMuted);
+        doc.setFont("Roboto", "bold");
+        doc.text(condText, 173, tY + 2.2, { align: 'center' });
+
+        // Minutos
+        const minsVal = parseInt(m.gkMinutes?.[gk.id]);
+        doc.setTextColor(...textDark);
+        doc.setFont("Roboto", "bold");
+        doc.text(!isNaN(minsVal) ? `${minsVal}'` : '-', 184, tY + 2.2, { align: 'center' });
+
+        // Goles encajados por el portero
+        const playedThis = !isNaN(minsVal) && minsVal > 0;
+        const geThis = playedThis ? resolveGkGoalsInMatch(m, gk.id) : null;
+        if (geThis !== null) {
+          if (geThis === 0) doc.setTextColor(16, 185, 129);
+          else doc.setTextColor(...redAtm);
+          doc.text(String(geThis), 192.5, tY + 2.2, { align: 'center' });
+        } else {
+          doc.setTextColor(...textMuted);
+          doc.text('-', 192.5, tY + 2.2, { align: 'center' });
+        }
+
+        tY += 9.5;
+      });
+    }
+
+    const cleanQuarter = trimLabel.replace(/\s+/g, '_').replace(/[^\w]/g, '');
+    doc.save(`INFORME_TRIMESTRAL_${cleanQuarter}_${gk.name.replace(/\s+/g, '_').toUpperCase()}.pdf`);
+    if (showNotification) showNotification("Informe Trimestral exportado con éxito", "success");
+  } catch (err) {
+    console.error("Error generando Informe Trimestral PDF:", err);
+    if (showNotification) showNotification("Error al generar el PDF Trimestral", "error");
+  }
+};
+
+const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotification, matches = [], rivals = [], activeSeason = '2026/27') => {
+  if (informe?.tipo === 'trimestral') {
+    return exportarInformeTrimestralPDF(gk, informe, matches, rivals, activeSeason, showNotification);
+  }
   try {
     showNotification(`Generando PDF Premium de ${informe.tipo.toUpperCase()}...`, "success");
     
@@ -2781,7 +3652,7 @@ export default function App() {
       case 'rivales': return <ModuleRivales rivals={visibleRivals} matches={currentSeasonMatches} allMatches={matches} role={role} onNew={() => {setEditingRival(null); setIsRivalFormOpen(true);}} onEdit={(rival) => {setEditingRival(rival); setIsRivalFormOpen(true);}} onDelete={(id) => handleDeleteDoc('rivals', id)} onUnify={handleUnifyRivals} theme={theme} darkMode={darkMode} isDataLoading={isDataLoading} />;
       case 'comparador': return <ModuleComparador gks={visibleGoalkeepers} matches={currentSeasonMatches} activeSeason={activeSeason} theme={theme} darkMode={darkMode} />;
       case 'ajustes': return <ModuleAjustes users={usersList} currentUserData={currentUserData} role={role} onNewUser={() => {setEditingUser(null); setIsUserFormOpen(true);}} onEditUser={(u) => {setEditingUser(u); setIsUserFormOpen(true);}} onSaveProfile={handleSaveProfile} onBackup={downloadBackup} theme={theme} darkMode={darkMode} />;
-      case 'informes': return <ModuleInformes gks={visibleGoalkeepers} theme={theme} darkMode={darkMode} existingReports={informesList} onSave={async (data) => { const id = await handleSaveDoc('informes', data, !data.id, data.isDraft ? "Borrador guardado" : "Informe finalizado"); if (id && !data.id) data.id = id; return id; }} onDelete={(id) => handleDeleteDoc('informes', id)} showNotification={showNotification} />;
+      case 'informes': return <ModuleInformes gks={visibleGoalkeepers} matches={currentSeasonMatches} rivals={visibleRivals} activeSeason={activeSeason} theme={theme} darkMode={darkMode} existingReports={informesList} onSave={async (data) => { const id = await handleSaveDoc('informes', data, !data.id, data.isDraft ? "Borrador guardado" : "Informe finalizado"); if (id && !data.id) data.id = id; return id; }} onDelete={(id) => handleDeleteDoc('informes', id)} showNotification={showNotification} />;
       default: return <ModuleInicio gks={visibleGoalkeepers} matches={currentSeasonMatches} rivals={visibleRivals} theme={theme} setModule={setCurrentModule} darkMode={darkMode} isDataLoading={isDataLoading} currentUserData={currentUserData} viewLockerRoom={viewLockerRoom} setViewLockerRoom={setViewLockerRoom} onOpenLockerPlan={(gk) => setLockerSelectedGk(gk)} role={role} showNotification={showNotification} />;
     }
   };
@@ -8341,13 +9212,13 @@ const StatCard = ({ title, value, subtitle, color, percent, showPercentInside, t
 // ==========================================
 // MÓDULO DE INFORMES VISION OS (Con Historial Filtrable, Pestañas Cristal, Borrador, Edición y PDF)
 // ==========================================
-function ModuleInformes({ gks, theme, darkMode, onSave, onDelete, existingReports = [], showNotification }) {
+function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/27', theme, darkMode, onSave, onDelete, existingReports = [], showNotification }) {
   const [activeTab, setActiveTab] = useState('formulario'); // 'formulario' | 'historial'
   const [informeEditId, setInformeEditId] = useState(null);
   const [histTypeFilter, setHistTypeFilter] = useState('todos');
   const [histSearch, setHistSearch] = useState('');
 
-  const [tipoInforme, setTipoInforme] = useState('semestral');
+  const [tipoInforme, setTipoInforme] = useState('trimestral');
   const [porteroSeleccionado, setPorteroSeleccionado] = useState('');
 
   const MATCHDAY_OPTIONS = [
@@ -8357,6 +9228,7 @@ function ModuleInformes({ gks, theme, darkMode, onSave, onDelete, existingReport
   ];
 
   const REPORT_TYPES_META = [
+    { id: 'trimestral', label: 'Trimestral 360°', fullLabel: 'Dossier Trimestral Integral', badge: 'bg-cyan-500/25 text-cyan-200 border-cyan-300/40' },
     { id: 'partido', label: 'Partido', fullLabel: 'Informe de Partido', badge: 'bg-sky-500/20 text-sky-300 border-sky-400/30' },
     { id: 'semestral', label: 'Semestral', fullLabel: 'Evaluación Semestral', badge: 'bg-indigo-500/20 text-indigo-300 border-indigo-400/30' },
     { id: 'torneo', label: 'Torneo', fullLabel: 'Informe de Torneo', badge: 'bg-amber-500/20 text-amber-300 border-amber-400/30' },
@@ -8367,6 +9239,16 @@ function ModuleInformes({ gks, theme, darkMode, onSave, onDelete, existingReport
   const initialFormState = {
     fecha: new Date().toISOString().split('T')[0],
     titulo: '', contenido: '', rival: '', nota: '5',
+    // Trimestral Integral 360°
+    trimestrePeriodo: '1º Trimestre',
+    trimTemporada: activeSeason || '2026/27',
+    trimValTecnica: '4',
+    trimValTactica: '4',
+    trimValFisica: '4',
+    trimValMental: '4',
+    trimEvolucion: '',
+    trimAspectosMejora: '',
+    trimObjetivosProx: '',
     // Semestral
     jornadaActual: '', convocatorias: '', titular: '', minPos1: '', minPos2: '', golesEncajados: '', ausenciaLesion: '', ausenciaDisciplina: '', ausenciaDecTecnica: '', torneosAsistidos: '', torneosConvocado: '', repTecDefensivo: '3', repTecOfensivo: '3', adecuacionRecursos: '3', nivelCompetitivo: '3', constanciaRendimiento: '3', comprensionJuego: '3', implicacionEntrenamientos: '3', liderazgoGrupo: '3', destrezaGeneral: '3', concienciaObjetivos: '3', motivacionIndividual: '3', comportamientoActitudinal: '3', posicionBasica: '3', blocaje: '3', colocacion: '3', desplazamientosCaidas: '3', dominioArea: '3', reinicioJuego: '3', unoContraUno: '3', velocidadEspecifica: '3', agilidad: '3', ataque: '3', transDef: '3', defensa: '3', transOf: '3', obsTecnicoTacticas: '', sociabilidad: '3', constanciaAct: '3', disciplina: '3', actitud: '3', compromiso: '3', evolucion: '3', obsActitudinales: '', eval1Media: '', eval1Asig: '', eval1Susp: '', eval2Media: '', eval2Asig: '', eval2Susp: '', eval3Media: '', eval3Asig: '', eval3Susp: '', valoracionGeneral: 'MEDIA',
     // Partido
@@ -8444,7 +9326,7 @@ function ModuleInformes({ gks, theme, darkMode, onSave, onDelete, existingReport
 
     if (!isDraft && savedId !== null) {
       if (!informeAguardar.id) informeAguardar.id = savedId;
-      exportarInformePDFVectorial(gkInfo, informeAguardar, darkMode, showNotification);
+      exportarInformePDFVectorial(gkInfo, informeAguardar, darkMode, showNotification, matches, rivals, activeSeason);
     }
 
     resetForm();
@@ -8666,11 +9548,13 @@ function ModuleInformes({ gks, theme, darkMode, onSave, onDelete, existingReport
                 const fParts = (rep.fecha || '').split('-');
                 const fStr = fParts.length === 3 ? `${fParts[2]}/${fParts[1]}/${fParts[0]}` : rep.fecha;
                 const meta = REPORT_TYPES_META.find(m => m.id === rep.tipo) || REPORT_TYPES_META[0];
-                const contextSub = rep.tipo === 'torneo' && rep.titulo
-                  ? rep.titulo
-                  : rep.tipo === 'partido' && rep.rival
-                    ? `vs ${rep.rival}`
-                    : (gk.team || 'Atlético de Madrid');
+                const contextSub = rep.tipo === 'trimestral'
+                  ? `${rep.trimestrePeriodo || '1º Trimestre'} · Temp. ${rep.trimTemporada || activeSeason}`
+                  : rep.tipo === 'torneo' && rep.titulo
+                    ? rep.titulo
+                    : rep.tipo === 'partido' && rep.rival
+                      ? `vs ${rep.rival}`
+                      : (gk.team || 'Atlético de Madrid');
 
                 return (
                   <div
@@ -8711,7 +9595,7 @@ function ModuleInformes({ gks, theme, darkMode, onSave, onDelete, existingReport
                     <div className="flex items-center gap-1.5 shrink-0">
                       {!rep.isDraft && (
                         <button
-                          onClick={() => exportarInformePDFVectorial(gk, rep, darkMode, showNotification)}
+                          onClick={() => exportarInformePDFVectorial(gk, rep, darkMode, showNotification, matches, rivals, activeSeason)}
                           className="w-9 h-9 rounded-full bg-sky-500/20 hover:bg-sky-500/40 border border-sky-400/35 text-sky-200 hover:text-white flex items-center justify-center transition-colors"
                           title="Descargar PDF Oficial"
                         >
@@ -8776,7 +9660,7 @@ function ModuleInformes({ gks, theme, darkMode, onSave, onDelete, existingReport
                 <label className="block text-[10px] font-black uppercase tracking-widest text-sky-300 mb-2.5">
                   1. Modalidad de Informe
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
                   {REPORT_TYPES_META.map(t => (
                     <button
                       key={t.id}
@@ -8842,6 +9726,264 @@ function ModuleInformes({ gks, theme, darkMode, onSave, onDelete, existingReport
             </div>
 
             <div className="space-y-8 pb-10">
+
+              {/* ============================================================== */}
+              {/* INFORME TRIMESTRAL INTEGRAL 360° (AUTO-SINCRONIZADO VISION OS) */}
+              {/* ============================================================== */}
+              {tipoInforme === 'trimestral' && (() => {
+                const liveTrimStats = selectedGkPreview ? computeGkFullTrimestralStats(selectedGkPreview, matches) : null;
+                const gkSkills = (selectedGkPreview?.skills && selectedGkPreview.skills.length > 0) ? selectedGkPreview.skills : DUMMY_GOALKEEPER.skills;
+
+                return (
+                  <div className="space-y-8 animate-in fade-in slide-in-from-bottom-3">
+                    {/* Configuración del Trimestre */}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                      <div>
+                        <label className={labelClass}>Trimestre Evaluado *</label>
+                        <div className="grid grid-cols-3 gap-2">
+                          {['1º Trimestre', '2º Trimestre', '3º Trimestre'].map((q) => (
+                            <button
+                              key={q}
+                              type="button"
+                              onClick={() => setFormData(prev => ({ ...prev, trimestrePeriodo: q }))}
+                              className={`py-3 px-2 rounded-2xl text-[11px] font-black uppercase tracking-wider border transition-all cursor-pointer ${
+                                formData.trimestrePeriodo === q
+                                  ? 'bg-[#272E61] dark:bg-sky-500 text-white border-blue-400/40 shadow-md'
+                                  : 'bg-white/85 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/10 hover:border-sky-400'
+                              }`}
+                            >
+                              {q.replace(' Trimestre', ' Trim.')}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <label className={labelClass}>Temporada</label>
+                        <input
+                          type="text"
+                          name="trimTemporada"
+                          value={formData.trimTemporada}
+                          onChange={handleChange}
+                          placeholder="Ej: 2026/27"
+                          className={inputClass}
+                        />
+                      </div>
+                      <div>
+                        <label className={labelClass}>Fecha de Emisión</label>
+                        <input
+                          type="date"
+                          name="fecha"
+                          value={formData.fecha}
+                          onChange={handleChange}
+                          className={`${inputClass} [color-scheme:light] dark:[color-scheme:dark]`}
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    {/* VISTA PREVIA AUTOMÁTICA EN TIEMPO REAL DE TODO LO QUE INCLUIRÁ EL DOSSIER PDF */}
+                    {selectedGkPreview && liveTrimStats ? (
+                      <div className="rounded-[2rem] p-5 sm:p-7 bg-gradient-to-br from-[#1d3168] via-[#15244d] to-[#0e1938] text-white border border-sky-300/30 shadow-xl space-y-6">
+                        {/* Cabecera de Ficha del Portero */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-white/15">
+                          <div className="flex items-center gap-4">
+                            <div className="w-16 h-20 rounded-2xl bg-gradient-to-b from-[#33589e] to-[#132347] border border-sky-300/40 overflow-hidden shrink-0 shadow-lg">
+                              <img
+                                src={selectedGkPreview.photoUrl || `https://api.dicebear.com/7.x/avataaars/svg?seed=${selectedGkPreview.name}`}
+                                alt={selectedGkPreview.name}
+                                className="w-full h-full object-cover"
+                                style={{ objectPosition: 'center 15%' }}
+                              />
+                            </div>
+                            <div>
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/35 text-[9px] font-black uppercase tracking-widest text-emerald-300 mb-1.5">
+                                <Zap size={10} /> Datos Sincronizados Automáticamente en el PDF
+                              </span>
+                              <h4 className="text-lg sm:text-xl font-black italic uppercase tracking-tight text-white">
+                                {selectedGkPreview.number ? `#${selectedGkPreview.number} · ` : ''}{selectedGkPreview.name}
+                              </h4>
+                              <div className="flex items-center gap-2 text-xs text-blue-100/90 font-semibold mt-0.5">
+                                <NationalityFlag nationality={selectedGkPreview.nationality} />
+                                <span>{selectedGkPreview.team} · {selectedGkPreview.league || 'Competición'} · Pie {selectedGkPreview.foot || 'Derecho'}</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="px-4 py-3 rounded-2xl bg-white/10 border border-white/15 text-center shrink-0">
+                            <span className="block text-[9px] font-black uppercase tracking-widest text-sky-200">Estado de Forma</span>
+                            <span className="text-2xl font-black text-emerald-300 tabular-nums">{Number(selectedGkPreview.form || 5.0).toFixed(1)}<span className="text-xs text-white/60">/10</span></span>
+                          </div>
+                        </div>
+
+                        {/* 6 KPIs Acumulados + Convocatorias */}
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                          {[
+                            { l: 'Minutos', v: `${liveTrimStats.minutes}'`, s: `${liveTrimStats.minsPercent}% equipo`, c: 'text-sky-300' },
+                            { l: 'Titular', v: liveTrimStats.starts, s: `de ${liveTrimStats.teamMatches} part.`, c: 'text-white' },
+                            { l: 'Suplencias', v: liveTrimStats.subs, s: `${liveTrimStats.subsPercent}% part.`, c: 'text-violet-300' },
+                            { l: 'Porterías a 0', v: liveTrimStats.cleanSheets, s: `${liveTrimStats.cleanSheetsPercent}% ratio`, c: 'text-emerald-300' },
+                            { l: 'Goles Enc.', v: liveTrimStats.goalsConceded, s: `Media ${liveTrimStats.avgGoals}`, c: 'text-rose-300' },
+                            { l: 'Penaltis Par.', v: `${liveTrimStats.penaltiesSaved}/${liveTrimStats.penaltiesFaced}`, s: `${liveTrimStats.penaltiesPercent}% efec.`, c: 'text-cyan-300' }
+                          ].map((k, idx) => (
+                            <div key={idx} className="p-3.5 rounded-2xl bg-white/[0.07] border border-white/12">
+                              <span className="block text-[9px] font-black uppercase tracking-wider text-blue-200/80">{k.l}</span>
+                              <span className={`block text-xl font-black tabular-nums mt-1 ${k.c}`}>{k.v}</span>
+                              <span className="block text-[10px] font-semibold text-blue-200/65 mt-0.5">{k.s}</span>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Telaraña en Vivo + Resumen de Partidos Incluidos */}
+                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center pt-2">
+                          {/* Telaraña (Radar) */}
+                          <div className="lg:col-span-5 h-[220px] rounded-2xl bg-black/20 border border-white/10 p-3 flex flex-col">
+                            <span className="text-[9px] font-black uppercase tracking-widest text-sky-200 text-center">
+                              Telaraña Técnica Incluida
+                            </span>
+                            <div className="flex-1">
+                              <ResponsiveContainer width="100%" height="100%">
+                                <RadarChart cx="50%" cy="52%" outerRadius="68%" data={gkSkills}>
+                                  <PolarGrid stroke="rgba(255,255,255,0.2)" />
+                                  <PolarAngleAxis dataKey="subject" tick={{ fill: '#e2e8f0', fontSize: 9, fontWeight: '800' }} />
+                                  <PolarRadiusAxis angle={30} domain={[0, 100]} tick={false} axisLine={false} />
+                                  <Radar name={selectedGkPreview.name} dataKey="A" stroke="#38bdf8" fill="#38bdf8" fillOpacity={0.38} strokeWidth={2.2} />
+                                </RadarChart>
+                              </ResponsiveContainer>
+                            </div>
+                          </div>
+
+                          {/* Previsualización de la Tabla de Partidos (Titular / Suplente / Minutos) */}
+                          <div className="lg:col-span-7 rounded-2xl bg-black/20 border border-white/10 p-4">
+                            <div className="flex items-center justify-between mb-3">
+                              <span className="text-[10px] font-black uppercase tracking-widest text-white flex items-center gap-1.5">
+                                <CalendarDays size={13} className="text-sky-300" />
+                                Historial de Partidos Incluido ({liveTrimStats.gkMatchesAll.length})
+                              </span>
+                              <span className="text-[9px] font-bold text-blue-200/80">
+                                Convocatorias: {liveTrimStats.callUps}/{liveTrimStats.teamMatches}
+                              </span>
+                            </div>
+
+                            {liveTrimStats.gkMatchesAll.length > 0 ? (
+                              <div className="max-h-[165px] overflow-y-auto custom-scrollbar space-y-1.5 pr-1">
+                                {liveTrimStats.gkMatchesAll.map((m) => {
+                                  const riv = rivals.find(r => r.id === m.rivalId);
+                                  const isTit = m.gkStarter?.[selectedGkPreview.id] === true || String(m.gkStarter?.[selectedGkPreview.id]) === 'true';
+                                  const minsM = m.gkMinutes?.[selectedGkPreview.id];
+                                  const hasRes = m.goalsMyTeam !== undefined && m.goalsMyTeam !== '' && m.goalsRival !== undefined && m.goalsRival !== '';
+                                  return (
+                                    <div key={m.id} className="px-3 py-2 rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-between gap-2 text-[11px]">
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <span className="text-[10px] font-bold text-blue-200/80 tabular-nums shrink-0">{formatDate(m.date)}</span>
+                                        <span className="font-extrabold text-white truncate">vs {getMatchRivalName(riv, m)}</span>
+                                      </div>
+                                      <div className="flex items-center gap-2 shrink-0">
+                                        <span className="font-black text-sky-200 tabular-nums">{hasRes ? `${m.goalsMyTeam}-${m.goalsRival}` : 'Pend.'}</span>
+                                        <span className={`px-2 py-0.5 rounded-md text-[9px] font-black ${isTit ? 'bg-emerald-500/25 text-emerald-300' : 'bg-amber-500/25 text-amber-200'}`}>
+                                          {isTit ? 'TIT' : 'SUP'}
+                                        </span>
+                                        <span className="font-black text-white tabular-nums w-9 text-right">{minsM ? `${minsM}'` : '-'}</span>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <p className="text-xs text-blue-200/70 italic py-6 text-center">
+                                Aún no hay partidos vinculados a este portero en la temporada activa.
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-6 rounded-2xl bg-sky-500/10 border border-sky-400/25 text-center">
+                        <p className="text-xs font-extrabold uppercase tracking-wider text-[#272E61] dark:text-sky-200">
+                          👆 Selecciona arriba al portero para cargar al instante todos sus partidos, minutos, porterías a cero y telaraña técnica
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Valoración Ejecutiva del Trimestre (1 a 5) */}
+                    <div>
+                      <h3 className={sectionTitleClass}>📊 Valoración Ejecutiva del Trimestre (1 a 5)</h3>
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-3">
+                        {renderColoredRadioGroup('trimValTecnica', 'Evolución Técnica Global')}
+                        {renderColoredRadioGroup('trimValTactica', 'Madurez Táctica y Toma de Decisión')}
+                        {renderColoredRadioGroup('trimValFisica', 'Desarrollo Físico y Coordinativo')}
+                        {renderColoredRadioGroup('trimValMental', 'Mentalidad, Concentración y Liderazgo')}
+                      </div>
+                    </div>
+
+                    {/* Conclusiones y Hoja de Ruta Trimestral */}
+                    <div>
+                      <h3 className={sectionTitleClass}>📝 Balance Cualitativo y Hoja de Ruta</h3>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                        <div>
+                          <label className={labelClass}>Evolución y Logros del Trimestre</label>
+                          <textarea
+                            name="trimEvolucion"
+                            value={formData.trimEvolucion}
+                            onChange={handleChange}
+                            rows="4"
+                            className={`${inputClass} resize-y`}
+                            placeholder="Aspectos consolidados, crecimiento competitivo, respuesta en partidos..."
+                          />
+                        </div>
+                        <div>
+                          <label className={labelClass}>Aspectos Prioritarios de Mejora</label>
+                          <textarea
+                            name="trimAspectosMejora"
+                            value={formData.trimAspectosMejora}
+                            onChange={handleChange}
+                            rows="4"
+                            className={`${inputClass} resize-y`}
+                            placeholder="Detalles técnicos, tácticos o de concentración a corregir..."
+                          />
+                        </div>
+                        <div>
+                          <label className={labelClass}>Objetivos Próximo Trimestre</label>
+                          <textarea
+                            name="trimObjetivosProx"
+                            value={formData.trimObjetivosProx}
+                            onChange={handleChange}
+                            rows="4"
+                            className={`${inputClass} resize-y`}
+                            placeholder="Metas concretas marcadas para el siguiente bloque trimestral..."
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Calificación Global del Trimestre */}
+                    <div>
+                      <label className={labelClass}>Calificación Global del Trimestre</label>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-1">
+                        {['BAJA', 'MEDIA', 'ALTA', 'EXCEPCIONAL'].map((nivel) => (
+                          <button
+                            key={nivel}
+                            type="button"
+                            onClick={() => setFormData(prev => ({ ...prev, valoracionGeneral: nivel }))}
+                            className={`py-3 rounded-2xl text-xs font-black uppercase tracking-widest border transition-all cursor-pointer ${
+                              formData.valoracionGeneral === nivel
+                                ? nivel === 'EXCEPCIONAL'
+                                  ? 'bg-emerald-600 text-white border-emerald-400 shadow-lg'
+                                  : nivel === 'ALTA'
+                                    ? 'bg-[#272E61] dark:bg-sky-500 text-white border-sky-300 shadow-lg'
+                                    : nivel === 'MEDIA'
+                                      ? 'bg-amber-500 text-white border-amber-300 shadow-lg'
+                                      : 'bg-[#CB3524] text-white border-red-300 shadow-lg'
+                                : 'bg-white/80 dark:bg-slate-800/70 text-slate-500 dark:text-slate-300 border-slate-200 dark:border-white/10 hover:border-sky-400'
+                            }`}
+                          >
+                            {nivel}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* ============================================================== */}
               {/* SEGUIMIENTO DE OBJETIVOS                                       */}
