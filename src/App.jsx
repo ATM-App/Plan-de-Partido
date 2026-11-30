@@ -393,636 +393,644 @@ const loadGkPhotoBase64 = async (url, fallbackName, darkMode) => {
   });
 };
 
+// ==========================================
+// EXPORTADOR FICHA OFICIAL Y PLAN DE PARTIDO VISION OS (DESDE PERFIL DEL PORTERO)
+// ==========================================
 const exportarPDFVectorial = async (gk, matches, rivals, activeSeason, showNotification, darkMode) => {
   try {
-    showNotification("Generando Reporte Premium con Fotografía y Gráficos...", "success");
+    if (showNotification) showNotification("Generando Ficha y Plan de Partido visionOS...", "success");
     const jspdfModule = await loadJsPDF();
-    const JsPDFClass = jspdfModule.jsPDF;
-    
-    const doc = new JsPDFClass({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-    
-    // Cargar Fuentes Personalizadas
+    const doc = new jspdfModule.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
     await loadCustomFonts(doc);
 
-    // --- HELPER PARA ESCUDO RIVAL ---
-    const loadImgToB64 = (url) => new Promise(resolve => {
-      if(!url) return resolve(null);
+    const safeImgLoad = (url) => new Promise((resolve) => {
+      if (!url) return resolve(null);
       const img = new Image();
       img.crossOrigin = "Anonymous";
       img.onload = () => {
-        const canvas = document.createElement('canvas');
-        canvas.width = img.width; canvas.height = img.height;
-        canvas.getContext('2d').drawImage(img, 0, 0);
-        resolve(canvas.toDataURL('image/png'));
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = img.width;
+          canvas.height = img.height;
+          canvas.getContext('2d').drawImage(img, 0, 0);
+          resolve(canvas.toDataURL('image/png'));
+        } catch (e) { resolve(null); }
       };
       img.onerror = () => resolve(null);
       img.src = url;
     });
 
-    // Paleta Dinámica (Modo Día / Modo Noche)
-    const p = darkMode ? {
-      bg: [15, 23, 42],        // slate-900
-      card: [30, 41, 59],      // slate-800
-      cardAlt: [2, 6, 23],     // slate-950
-      textMain: [255, 255, 255],
-      textMuted: [148, 163, 184], // slate-400
-      line: [51, 65, 85],      // slate-700
-      watermark: [41, 52, 69], // blend
-      accentRedBg: [127, 29, 29],   // red-900
-      accentRedBorder: [153, 27, 27], // red-800
-      accentRedTitle: [254, 202, 202], // red-200
-      accentRedText1: [255, 255, 255],
-      accentRedText2: [254, 226, 226]  // red-100
-    } : {
-      bg: [248, 250, 252],     // slate-50
-      card: [255, 255, 255],   // white
-      cardAlt: [241, 245, 249], // slate-100
-      textMain: [15, 23, 42],  // slate-900
-      textMuted: [100, 116, 139], // slate-500
-      line: [226, 232, 240],   // slate-200
-      watermark: [241, 245, 249], // slate-100
-      accentRedBg: [255, 255, 255], // white
-      accentRedBorder: [254, 202, 202], // red-200
-      accentRedTitle: [220, 38, 38], // red-600
-      accentRedText1: [15, 23, 42],  // slate-900
-      accentRedText2: [71, 85, 105]  // slate-600
-    };
+    const todayStr = getLocalTodayStr();
+    const st = computeGkFullTrimestralStats(gk, matches, todayStr);
+    const radarB64 = generateRadarChartBase64(gk.skills, gk.name);
 
-    // Calcular Datos
-    const teamMatches = gk.stats?.teamMatches || Math.max(matches.length, (gk.stats?.starts || 0) + (gk.stats?.subs || 0));
-    const teamMinutes = gk.stats?.teamMinutes || teamMatches * 90;
-    const playedMatches = gk.stats?.playedMatches || ((gk.stats?.starts || 0) + (gk.stats?.subs || 0));
-    
-    const minsPercent = teamMinutes > 0 ? Math.round(((gk.stats?.minutes || 0) / teamMinutes) * 100) : 0;
-    const startsPercent = teamMatches > 0 ? Math.round(((gk.stats?.starts || 0) / teamMatches) * 100) : 0;
-    const subsPercent = teamMatches > 0 ? Math.round(((gk.stats?.subs || 0) / teamMatches) * 100) : 0;
-    const goalsPercent = playedMatches > 0 ? Math.min(100, Math.round(((gk.stats?.goalsConceded || 0) / playedMatches) * 50)) : 0;
-    const cleanSheetsPercent = playedMatches > 0 ? Math.round(((gk.stats?.cleanSheets || 0) / playedMatches) * 100) : 0;
-    const penaltiesPercent = (gk.stats?.penaltiesFaced || 0) > 0 ? Math.round(((gk.stats?.penaltiesSaved || 0) / gk.stats.penaltiesFaced) * 100) : 0;
-
-    // ==========================================
-    // LÓGICA CORREGIDA: PRÓXIMO PARTIDO (SOLO FUTUROS)
-    // ==========================================
-    const today = new Date();
-    today.setHours(0, 0, 0, 0); // Ignorar la hora, solo fecha
-
-    const gkMatchesForPdf = matches.filter(m => m.goalkeeperIds?.includes(gk.id));
-    
-    // Ordenamos de más cercano a más lejano y filtramos solo los que son HOY o en el FUTURO
-    const futureMatches = gkMatchesForPdf
-      .map(m => ({ ...m, parsedDate: new Date(m.date) }))
-      .filter(m => {
-         m.parsedDate.setHours(0,0,0,0);
-         return m.parsedDate >= today;
-      })
-      .sort((a, b) => a.parsedDate - b.parsedDate);
-
-    const nextMatchPdf = futureMatches.length > 0 ? futureMatches[0] : null;
+    // Próximo partido real (no disputado aún)
+    const nextMatchPdf = [...matches]
+      .filter(m => m.goalkeeperIds?.includes(gk.id) && !isMatchPlayed(m, todayStr))
+      .sort((a, b) => new Date(a.date) - new Date(b.date))[0] || null;
     const rivalPdf = nextMatchPdf ? rivals.find(r => r.id === nextMatchPdf.rivalId) : null;
-    // ==========================================
 
-    // Generar URL para QR apuntando a la VISTA PÚBLICA de tu app
-    const baseUrl = window.location.origin + window.location.pathname;
-    const statsUrl = `${baseUrl}?public_gk=${gk.id}`;
-    const qrApiUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(statsUrl)}&color=0b132b&margin=10`;
-
-    // Carga de Recursos Asíncronos
-    const iconActColor = darkMode ? '#ffffff' : '#0f172a';
-    const [photoB64, iTarget, iShield, iSwords, iGit, iGoal, iCalendar, iPin, iActivity, rivalShieldB64, qrB64, atletiShieldB64] = await Promise.all([
-      loadGkPhotoBase64(gk.photoUrl, gk.name, darkMode),
-      loadIconB64('target', '#3b82f6'), loadIconB64('shield', '#ef4444'), loadIconB64('swords', '#10b981'),
-      loadIconB64('gitCompare', '#3b82f6'), loadIconB64('goal', '#eab308'), loadIconB64('calendar', '#3b82f6'),
-      loadIconB64('mapPin', '#ef4444'), loadIconB64('activity', iconActColor),
-      loadImgToB64(rivalPdf?.shieldUrl),
-      loadImgToB64(qrApiUrl),
-      loadImgToB64(ESCUDO_ATM_URL)
+    const [photoB64, atmShieldB64, rivalShieldB64, iShield, iSwords, iTarget, iGoal, iCalendar] = await Promise.all([
+      loadGkPhotoBase64(gk.photoUrl, gk.name, false),
+      safeImgLoad(ESCUDO_ATM_URL),
+      safeImgLoad(rivalPdf?.shieldUrl),
+      loadIconB64('shield', '#CB3524'),
+      loadIconB64('swords', '#10b981'),
+      loadIconB64('target', '#0284c7'),
+      loadIconB64('goal', '#d97706'),
+      loadIconB64('calendar', '#272E61')
     ]);
 
-    const pageWidth = 297; const pageHeight = 210;
+    const W = 210, H = 297;
+    const navy = [39, 46, 97];
+    const royal = [35, 65, 148];
+    const redAtm = [203, 53, 36];
+    const bgLight = [242, 245, 252];
+    const textDark = [24, 34, 75];
+    const textMuted = [100, 116, 139];
+    const borderSoft = [219, 228, 243];
 
-    const drawBackground = () => {
-      doc.setFillColor(...p.bg);
-      doc.rect(0, 0, pageWidth, pageHeight, 'F');
-    };
+    const seasonLabel = activeSeason || '2026/27';
+    const parsedBirth = parseInt(gk.birthYear);
+    const computedAge = (!isNaN(parsedBirth) && parsedBirth > 1950) ? (new Date().getFullYear() - parsedBirth) : (gk.age || '--');
+    const formVal = Number(parseFloat(gk.form || 5.0)).toFixed(1);
 
-    const drawHeader = () => {
-      doc.setTextColor(...p.textMain);
+    const drawInteriorHeader = (sectionSub, pageNum) => {
+      doc.setFillColor(...bgLight);
+      doc.rect(0, 0, W, H, 'F');
+
+      doc.setFillColor(...navy);
+      doc.rect(0, 0, W, 28, 'F');
+      doc.setFillColor(...redAtm);
+      doc.rect(0, 0, W, 2.2, 'F');
+
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(14, 6, 16, 16, 3.5, 3.5, 'F');
+      if (atmShieldB64) doc.addImage(atmShieldB64, 'PNG', 16, 8, 12, 12);
+
+      const hdrTitle = `PLAN DE PARTIDO · ${gk.name.toUpperCase()}`;
+      let hdrSize = 13.5;
       doc.setFont("Roboto", "bolditalic");
-      
-      // Tracking-tighter effect para el título
-      doc.setFontSize(26);
-      if(typeof doc.setCharSpace === 'function') doc.setCharSpace(-0.8);
-      doc.text("ATLETI PLAN PARTIDO", 15, 22);
-      if(typeof doc.setCharSpace === 'function') doc.setCharSpace(0); // reset
-      
-      doc.setFontSize(10);
-      doc.setFont("Roboto", "bold");
-      doc.setTextColor(...p.textMuted);
-      doc.text("DEPARTAMENTO DE PORTEROS • ATLÉTICO DE MADRID", 15, 29);
-
-      // Badge Temporada
-      doc.setFillColor(220, 38, 38); // red-600
-      doc.roundedRect(pageWidth - 65, 14, 50, 10, 2, 2, 'F');
+      doc.setFontSize(hdrSize);
+      while (doc.getTextWidth(hdrTitle) > 116 && hdrSize > 9.5) {
+        hdrSize -= 0.5;
+        doc.setFontSize(hdrSize);
+      }
       doc.setTextColor(255, 255, 255);
-      doc.setFontSize(10);
+      doc.text(hdrTitle, 34, 14);
+
       doc.setFont("Roboto", "bold");
-      doc.text(`Temp. ${activeSeason}`, pageWidth - 40, 21, { align: 'center' });
-      
-      // Separador
-      doc.setDrawColor(...p.line);
-      doc.setLineWidth(0.5);
-      doc.line(15, 36, pageWidth - 15, 36);
+      doc.setFontSize(7.8);
+      doc.setTextColor(186, 230, 253);
+      doc.text(`${sectionSub.toUpperCase()}  •  ${gk.team || 'ACADEMIA'}  •  TEMP. ${seasonLabel}`, 34, 20);
+
+      doc.setFillColor(...redAtm);
+      doc.roundedRect(W - 54, 8.5, 40, 11, 3, 3, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(7.8);
+      doc.setFont("Roboto", "bold");
+      doc.text(`TEMP. ${seasonLabel}`, W - 34, 15.3, { align: 'center' });
+
+      doc.setDrawColor(...borderSoft);
+      doc.setLineWidth(0.3);
+      doc.line(14, H - 12, W - 14, H - 12);
+      doc.setTextColor(...textMuted);
+      doc.setFontSize(7);
+      doc.setFont("Roboto", "bold");
+      doc.text("CLUB ATLÉTICO DE MADRID · DEPARTAMENTO DE PORTEROS · PLAN DE PARTIDO OFICIAL", 14, H - 7.5);
+      doc.text(`PÁG. ${pageNum}`, W - 14, H - 7.5, { align: 'right' });
     };
 
-    // --- PÁGINA 1: PORTADA PREMIUM ---
-    doc.setFillColor(11, 19, 43); // Deep Navy Blue background for cover
-    doc.rect(0, 0, pageWidth, pageHeight, 'F');
+    // =========================================================
+    // PÁGINA 1: PORTADA VISION OS CON PRÓXIMO ENFRENTAMIENTO
+    // =========================================================
+    doc.setFillColor(26, 35, 78);
+    doc.rect(0, 0, W, H, 'F');
+    doc.setFillColor(39, 46, 97);
+    doc.triangle(0, 0, W, 0, 0, 145, 'F');
+    doc.setFillColor(...redAtm);
+    doc.rect(0, 0, W, 4, 'F');
 
-    // Watermark Background
-    doc.setTextColor(20, 30, 60);
-    doc.setFontSize(250);
+    doc.setTextColor(34, 48, 102);
     doc.setFont("Roboto", "bolditalic");
-    doc.text(String(gk.number || ''), pageWidth / 2 + 70, 160, { align: 'center' });
+    doc.setFontSize(230);
+    doc.text(String(gk.number || '1'), W - 16, 175, { align: 'right' });
 
-    // Código QR Dinámico en la esquina superior derecha de la Portada
-    if (qrB64) {
-      doc.setFillColor(255, 255, 255);
-      doc.roundedRect(pageWidth - 38, 14, 23, 23, 2, 2, 'F'); // Placa blanca de respaldo del QR
-      doc.addImage(qrB64, 'PNG', pageWidth - 36.5, 15.5, 20, 20);
-    }
+    // Insignia Doble Corporativa Superior
+    const tagL = "PLAN PARTIDO";
+    const tagR = `TEMPORADA ${seasonLabel}`;
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(10);
+    const lW = doc.getTextWidth(tagL) + 12;
+    doc.setFontSize(10.5);
+    const rW = doc.getTextWidth(tagR) + 14;
 
-    // LEFT HALF (Match Details)
-    const leftCX = 74;
+    doc.setFillColor(...redAtm);
+    doc.setDrawColor(255, 255, 255);
+    doc.setLineWidth(0.45);
+    doc.roundedRect(16, 17, lW + rW, 14, 4.5, 4.5, 'FD');
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(16.6, 17.6, lW, 12.8, 4, 4, 'F');
 
-    if (nextMatchPdf) {
-      // League Pill
-      doc.setFillColor(255, 255, 255);
-      doc.roundedRect(leftCX - 60, 35, 120, 8, 4, 4, 'F'); 
-      doc.setTextColor(11, 19, 43);
-      doc.setFontSize(8.5); 
-      doc.setFont("Roboto", "bold");
-      const leagueText = `${nextMatchPdf.league || 'LIGA'} • ${nextMatchPdf.group || 'GRUPO'} • JORNADA ${nextMatchPdf.matchday || '-'}`;
-      doc.text(leagueText.toUpperCase(), leftCX, 40.5, { align: 'center' }); 
-
-      // Venue & Date
-      doc.setTextColor(239, 68, 68); // Corporate Red
-      doc.setFontSize(12);
-      doc.setFont("Roboto", "bold");
-      
-      const fieldText = (nextMatchPdf.field || 'CAMPO POR DEFINIR').toUpperCase();
-      const fieldWidth = doc.getTextWidth(fieldText);
-      
-      // Si el texto es muy largo, lo dividimos en dos líneas y centramos el icono con la primera línea
-      if (fieldWidth > 80) {
-          const splitField = doc.splitTextToSize(fieldText, 80);
-          const firstLineWidth = doc.getTextWidth(splitField[0]);
-          if (iPin) doc.addImage(iPin, 'PNG', leftCX - (firstLineWidth / 2) - 8, 45, 6, 6); // Icono más arriba
-          doc.text(splitField, leftCX, 49.5, { align: 'center' }); // Texto en dos líneas
-          
-          doc.setTextColor(255, 255, 255);
-          doc.setFontSize(13);
-          const fParts = (nextMatchPdf.date || '').split('-');
-          const fStr = fParts.length === 3 ? `${fParts[2]}-${fParts[1]}-${fParts[0]}` : nextMatchPdf.date;
-          doc.text(fStr, leftCX, 61, { align: 'center' }); // Fecha en formato DD-MM-YYYY
-      } else {
-          // Si el texto cabe en una línea, lo centramos normal
-          if (iPin) doc.addImage(iPin, 'PNG', leftCX - (fieldWidth / 2) - 8, 48.5, 6, 6);
-          doc.text(fieldText, leftCX, 53, { align: 'center' });
-          
-          doc.setTextColor(255, 255, 255);
-          doc.setFontSize(13);
-          const fParts = (nextMatchPdf.date || '').split('-');
-          const fStr = fParts.length === 3 ? `${fParts[2]}-${fParts[1]}-${fParts[0]}` : nextMatchPdf.date;
-          doc.text(fStr, leftCX, 61, { align: 'center' });
-      }
-
-      // Matchup Area
-      const shieldY = 90;
-
-      // Atleti
-      if (atletiShieldB64) {
-          doc.addImage(atletiShieldB64, 'PNG', leftCX - 40 - 15, shieldY, 32, 32);
-      } else if (iShield) {
-          doc.addImage(iShield, 'PNG', leftCX - 40 - 15, shieldY, 32, 32);
-      }
-      doc.setTextColor(255, 255, 255);
-      doc.setFontSize(10);
-      doc.setFont("Roboto", "bold");
-      doc.text((nextMatchPdf.myTeam || 'ATLETI').toUpperCase(), leftCX - 39, shieldY + 42, { align: 'center', maxWidth: 45 });
-
-      // Time
-      doc.setFillColor(255, 255, 255);
-      doc.roundedRect(leftCX - 20, shieldY + 6, 40, 16, 6, 6, 'F'); 
-      doc.setTextColor(11, 19, 43);
-      doc.setFontSize(22); 
-      doc.setFont("Roboto", "bolditalic");
-      doc.text(nextMatchPdf.time || '--:--', leftCX, shieldY + 18, { align: 'center' }); 
-      
-      doc.setTextColor(148, 163, 184);
-      doc.setFontSize(8);
-      doc.setFont("Roboto", "bold");
-      if(typeof doc.setCharSpace === 'function') doc.setCharSpace(2);
-      doc.text("HORA", leftCX, shieldY + 33, { align: 'center' });
-      if(typeof doc.setCharSpace === 'function') doc.setCharSpace(0);
-
-      // Rival
-      if (rivalShieldB64) {
-          doc.addImage(rivalShieldB64, 'PNG', leftCX + 10 + 15, shieldY, 32, 32);
-      } else if (iSwords) {
-          doc.addImage(iSwords, 'PNG', leftCX + 10 + 15, shieldY, 32, 32);
-      }
-      doc.setTextColor(255, 255, 255);
-      doc.setFontSize(10);
-      doc.setFont("Roboto", "bold");
-      doc.text(getMatchRivalName(rivalPdf, nextMatchPdf).toUpperCase(), leftCX + 41, shieldY + 42, { align: 'center', maxWidth: 45 });
-
-      // Match Stats Bottom Left (SOLO SI ES ALEVÍN A)
-      if (gk.team && gk.team.toUpperCase().includes('ALEVÍN A')) {
-          const statsY = 168;
-
-          doc.setTextColor(148, 163, 184); 
-          doc.setFontSize(8);
-          doc.setFont("Roboto", "bold");
-          doc.text("GOLES RIVAL", leftCX - 35, statsY, {align: 'center'});
-          
-          doc.setFillColor(255, 255, 255); 
-          doc.roundedRect(leftCX - 50, statsY + 4, 30, 14, 7, 7, 'F'); 
-          doc.setTextColor(239, 68, 68); 
-          doc.setFontSize(24);
-          doc.setFont("Roboto", "bolditalic");
-          doc.text(String(nextMatchPdf.goalsScored || rivalPdf?.goalsScored || '0'), leftCX - 35, statsY + 15, {align: 'center'});
-
-          doc.setTextColor(148, 163, 184);
-          doc.setFontSize(8);
-          doc.setFont("Roboto", "bold");
-          doc.text("RACHA RIVAL", leftCX + 35, statsY, {align: 'center'});
-          
-          if (nextMatchPdf.streak && nextMatchPdf.streak.length > 0) {
-              let stX = leftCX + 35 - ((nextMatchPdf.streak.length * 12) / 2) + 6;
-              nextMatchPdf.streak.forEach(res => {
-                  if (res === 'V') doc.setFillColor(16, 185, 129); // Emerald
-                  else if (res === 'E') doc.setFillColor(59, 130, 246); // Blue
-                  else doc.setFillColor(239, 68, 68); // Red
-
-                  doc.circle(stX, statsY + 11, 5, 'F'); 
-                  doc.setTextColor(255,255,255);
-                  doc.setFontSize(9); 
-                  doc.setFont("Roboto", "bold");
-                  doc.text(res, stX, statsY + 11, {align: 'center', baseline: 'middle'}); 
-                  stX += 12;
-              });
-          } else {
-              doc.setTextColor(100, 116, 139);
-              doc.setFontSize(14);
-              doc.text("--", leftCX + 35, statsY + 11, {align: 'center'});
-          }
-      }
-    } else {
-        doc.setTextColor(255, 255, 255);
-        doc.setFontSize(14);
-        doc.setFont("Roboto", "bold");
-        doc.text("SIN PARTIDO PROGRAMADO", leftCX, 100, { align: 'center' });
-    }
-
-    // Separator line
-    if(typeof doc.setGState === 'function') {
-        doc.setDrawColor(255, 255, 255);
-        doc.setGState(new doc.GState({opacity: 0.1}));
-        doc.line(148.5, 20, 148.5, pageHeight - 20);
-        doc.setGState(new doc.GState({opacity: 1}));
-    }
-
-    // RIGHT HALF (Player Details)
-    const rightCX = 222;
-
-    // Polaroid
-    const polW = 65;
-    const polH = 85;
-    const polX = rightCX - polW/2;
-    const polY = 35;
+    doc.setTextColor(...navy);
+    doc.setFontSize(9.8);
+    doc.text(tagL, 16.6 + lW / 2, 25.4, { align: 'center' });
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(10.2);
+    doc.text(tagR, 16.6 + lW + rW / 2 - 0.3, 25.5, { align: 'center' });
 
     doc.setFillColor(255, 255, 255);
-    doc.roundedRect(polX, polY, polW, polH, 2, 2, 'F');
-    if (photoB64) {
-        doc.addImage(photoB64, 'PNG', polX + 3, polY + 3, polW - 6, polH - 18);
-    }
-    
-    doc.setTextColor(11, 19, 43);
-    doc.setFontSize(6);
-    doc.setFont("Roboto", "bold");
-    doc.text(gk.team.toUpperCase(), polX + 3, polY + polH - 9);
-    doc.setFontSize(9);
-    doc.text(`${gk.number} - ${gk.name.toUpperCase()}`, polX + 3, polY + polH - 3);
+    doc.roundedRect(W - 38, 13, 22, 22, 5, 5, 'F');
+    if (atmShieldB64) doc.addImage(atmShieldB64, 'PNG', W - 35.5, 15.5, 17, 17);
 
-    // Titles below photo
-    doc.setTextColor(212, 175, 55); // Gold
-    doc.setFontSize(10);
+    // Retrato Estudio (ajustado según si hay tarjeta de Próximo Partido debajo)
+    const polY = 39;
+    const polH = nextMatchPdf ? 114 : 146;
+    const polW = nextMatchPdf ? 114 : 140;
+    const polX = (W - polW) / 2;
+
+    doc.setFillColor(35, 56, 122);
+    doc.setDrawColor(125, 211, 252);
+    doc.setLineWidth(0.5);
+    doc.roundedRect(polX, polY, polW, polH, 8, 8, 'FD');
+    if (photoB64) doc.addImage(photoB64, 'PNG', polX + 2, polY + 2, polW - 4, polH - 4);
+
+    doc.setFillColor(16, 185, 129);
+    doc.roundedRect(polX + polW - 33, polY + 6, 27, 12, 3.5, 3.5, 'F');
+    doc.setTextColor(255, 255, 255);
     doc.setFont("Roboto", "bold");
-    if(typeof doc.setCharSpace === 'function') doc.setCharSpace(2);
-    doc.text("PLAN DE PARTIDO", rightCX, polY + polH + 18, { align: 'center' });
-    if(typeof doc.setCharSpace === 'function') doc.setCharSpace(0);
+    doc.setFontSize(6.3);
+    doc.text("FORMA", polX + polW - 19.5, polY + 10.5, { align: 'center' });
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(10.5);
+    doc.text(`${formVal}/10`, polX + polW - 19.5, polY + 16.2, { align: 'center' });
+
+    const titleBaseY = polY + polH + 12;
+    if (typeof doc.setCharSpace === 'function') doc.setCharSpace(0);
+    doc.setTextColor(251, 191, 36);
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(11.5);
+    doc.text("FICHA OFICIAL E INFORME INDIVIDUAL DE COMPETICIÓN", W / 2, titleBaseY, { align: 'center' });
+
+    const coverName = `${gk.number ? `#${gk.number} ` : ''}${gk.name.toUpperCase()}`;
+    let cSize = 28;
+    doc.setFontSize(cSize);
+    while (doc.getTextWidth(coverName) > 176 && cSize > 16) {
+      cSize -= 1;
+      doc.setFontSize(cSize);
+    }
+    doc.setTextColor(255, 255, 255);
+    doc.text(coverName, W / 2, titleBaseY + 12.5, { align: 'center' });
+
+    const subText = `${(gk.team || 'CANTERA ATM').toUpperCase()}  •  ${(gk.league || 'COMPETICIÓN OFICIAL').toUpperCase()}`;
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(8.5);
+    const sW = Math.min(180, doc.getTextWidth(subText) + 14);
+    doc.setFillColor(...redAtm);
+    doc.roundedRect((W - sW) / 2, titleBaseY + 18, sW, 8.5, 4, 4, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.text(subText, W / 2, titleBaseY + 23.5, { align: 'center' });
+
+    // Tarjeta Inferior: Próximo Partido con Medallones Perla (o 5 KPIs si no hay próximo partido)
+    if (nextMatchPdf) {
+      const mBoxY = 200;
+      doc.setFillColor(30, 44, 96);
+      doc.setDrawColor(125, 211, 252);
+      doc.setLineWidth(0.4);
+      doc.roundedRect(16, mBoxY, W - 32, 74, 5.5, 5.5, 'FD');
+
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(24, mBoxY + 5, W - 48, 8, 4, 4, 'F');
+      doc.setTextColor(...navy);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(7.5);
+      const lgStr = `PRÓXIMO ENCUENTRO  •  ${(nextMatchPdf.league || 'LIGA').toUpperCase()}  •  JORNADA ${nextMatchPdf.matchday || '-'}`;
+      doc.text(lgStr, W / 2, mBoxY + 10.3, { align: 'center', maxWidth: W - 54 });
+
+      doc.setTextColor(186, 230, 253);
+      doc.setFontSize(8);
+      doc.text(`${(nextMatchPdf.field || 'CAMPO POR DEFINIR').toUpperCase()}   •   ${formatDate(nextMatchPdf.date)}`, W / 2, mBoxY + 20, { align: 'center', maxWidth: W - 44 });
+
+      // Escudo Atleti en Medallón Perla
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(38, mBoxY + 25, 26, 26, 5, 5, 'F');
+      if (atmShieldB64) doc.addImage(atmShieldB64, 'PNG', 41, mBoxY + 28, 20, 20);
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(8.5);
+      doc.text((nextMatchPdf.myTeam || 'ATLETI').toUpperCase(), 51, mBoxY + 57.5, { align: 'center', maxWidth: 48 });
+
+      // Cápsula Central Hora
+      doc.setFillColor(20, 30, 68);
+      doc.setDrawColor(148, 163, 184);
+      doc.roundedRect(W / 2 - 21, mBoxY + 29, 42, 16, 4.5, 4.5, 'FD');
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("Roboto", "bolditalic");
+      doc.setFontSize(17);
+      doc.text(nextMatchPdf.time || '--:--', W / 2, mBoxY + 39.5, { align: 'center' });
+      doc.setTextColor(125, 211, 252);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(6.8);
+      doc.text("HORA OFICIAL", W / 2, mBoxY + 50.5, { align: 'center' });
+
+      // Escudo Rival en Medallón Perla (garantiza visibilidad de escudos negros)
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(W - 64, mBoxY + 25, 26, 26, 5, 5, 'F');
+      if (rivalShieldB64) {
+        doc.addImage(rivalShieldB64, 'PNG', W - 61, mBoxY + 28, 20, 20);
+      } else {
+        doc.setTextColor(...navy);
+        doc.setFont("Roboto", "bolditalic");
+        doc.setFontSize(11);
+        doc.text("VS", W - 51, mBoxY + 40, { align: 'center' });
+      }
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(8);
+      doc.text(getMatchRivalName(rivalPdf, nextMatchPdf).toUpperCase(), W - 51, mBoxY + 57.5, { align: 'center', maxWidth: 52 });
+
+      // Racha Rival al pie de la tarjeta
+      if (Array.isArray(nextMatchPdf.streak) && nextMatchPdf.streak.length > 0) {
+        doc.setTextColor(148, 163, 184);
+        doc.setFontSize(6.8);
+        doc.text("RACHA RIVAL:", W / 2 - 20, mBoxY + 68.5, { align: 'right' });
+        let sx = W / 2 - 15;
+        nextMatchPdf.streak.slice(0, 5).forEach((res) => {
+          if (res === 'V') doc.setFillColor(16, 185, 129);
+          else if (res === 'E') doc.setFillColor(14, 165, 233);
+          else doc.setFillColor(...redAtm);
+          doc.circle(sx, mBoxY + 67.2, 3, 'F');
+          doc.setTextColor(255, 255, 255);
+          doc.setFontSize(6.5);
+          doc.text(res, sx, mBoxY + 68.2, { align: 'center' });
+          sx += 7.5;
+        });
+      }
+    } else {
+      doc.setFillColor(30, 44, 96);
+      doc.setDrawColor(148, 163, 184);
+      doc.setLineWidth(0.35);
+      doc.roundedRect(16, 239, W - 32, 34, 5, 5, 'FD');
+      const kpis = [
+        { l: 'MINUTOS', v: String(st.minutes), c: [56, 189, 248] },
+        { l: 'PARTIDOS (TIT)', v: `${st.played} (${st.starts})`, c: [255, 255, 255] },
+        { l: 'SUPLENCIAS', v: String(st.subs), c: [196, 181, 253] },
+        { l: 'PORTERÍAS A 0', v: String(st.cleanSheets), c: [52, 211, 153] },
+        { l: 'GOLES ENC.', v: String(st.goalsConceded), c: [252, 165, 165] }
+      ];
+      const cW = (W - 32) / 5;
+      kpis.forEach((k, idx) => {
+        const kx = 16 + idx * cW + cW / 2;
+        if (idx > 0) { doc.setDrawColor(71, 85, 135); doc.line(16 + idx * cW, 245, 16 + idx * cW, 267); }
+        doc.setTextColor(...k.c);
+        doc.setFont("Roboto", "bolditalic");
+        doc.setFontSize(17);
+        doc.text(k.v, kx, 255, { align: 'center' });
+        doc.setTextColor(203, 213, 225);
+        doc.setFont("Roboto", "bold");
+        doc.setFontSize(6.8);
+        doc.text(k.l, kx, 264, { align: 'center' });
+      });
+    }
+
+    doc.setTextColor(148, 163, 184);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(7.5);
+    doc.text("DEPARTAMENTO DE PORTEROS  •  CLUB ATLÉTICO DE MADRID", W / 2, 286, { align: 'center' });
+
+    // =========================================================
+    // PÁGINA 2: CABECERA OFICIAL + DONUTS EN VIVO + TELARAÑA
+    // =========================================================
+    doc.addPage();
+    drawInteriorHeader("Estadísticas en Tiempo Real y Telaraña Técnica", 2);
+
+    doc.setFillColor(...navy);
+    doc.roundedRect(14, 34, W - 28, 37, 4.5, 4.5, 'F');
+    doc.setFillColor(51, 88, 158);
+    doc.roundedRect(18, 37.5, 25, 30, 3, 3, 'F');
+    if (photoB64) doc.addImage(photoB64, 'PNG', 18, 37.5, 25, 30);
+
+    doc.setTextColor(125, 211, 252);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(7.5);
+    doc.text("FICHA TÉCNICA OFICIAL DEL PORTERO", 48, 42.5);
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(16.5);
+    doc.text(`${gk.number ? `#${gk.number} · ` : ''}${gk.name.toUpperCase()}`, 48, 50.8);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(8.5);
+    doc.setTextColor(226, 232, 240);
+    doc.text(`${gk.team || 'Academia'}  |  ${gk.league || 'Liga'} ${gk.group ? `(${gk.group})` : ''}`, 48, 57.2);
+    doc.setFontSize(8);
+    doc.setTextColor(186, 230, 253);
+    doc.text(`Nac.: ${(gk.nationality || 'España').toUpperCase()}   •   Edad: ${computedAge} años (${gk.birthYear || '--'})   •   Pie: ${gk.foot || 'Derecho'}   •   Mano: ${gk.hand || 'Derecha'}`, 48, 64.5);
+
+    doc.setFillColor(26, 34, 76);
+    doc.setDrawColor(56, 189, 248);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(W - 54, 37.5, 36, 30, 3.5, 3.5, 'FD');
+    doc.setTextColor(148, 163, 184);
+    doc.setFontSize(6.5);
+    doc.text("ESTADO DE FORMA", W - 36, 43.5, { align: 'center' });
+    doc.setTextColor(52, 211, 153);
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(18);
+    doc.text(formVal, W - 36, 54, { align: 'center' });
+    doc.setTextColor(226, 232, 240);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(7);
+    doc.text(`Conv: ${st.callUps}/${st.teamMatches} (${st.callUpsPercent}%)`, W - 36, 63, { align: 'center' });
+
+    doc.setFillColor(...redAtm);
+    doc.roundedRect(14, 76, 3.5, 6.5, 1, 1, 'F');
+    doc.setTextColor(...textDark);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(11);
+    doc.text("ESTADÍSTICAS GLOBALES DE TEMPORADA (SINCRONIZADAS DEL CALENDARIO)", 20, 81);
+
+    const drawDonutCard = (x, y, title, val, sub, hexColor, pct) => {
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(...borderSoft);
+      doc.setLineWidth(0.4);
+      doc.roundedRect(x, y, 57.3, 27.5, 3.5, 3.5, 'FD');
+      doc.setTextColor(...textMuted);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(7.3);
+      doc.text(title.toUpperCase(), x + 4.5, y + 7.2);
+      doc.setTextColor(...textDark);
+      doc.setFont("Roboto", "bolditalic");
+      doc.setFontSize(17);
+      doc.text(String(val), x + 4.5, y + 17.5);
+      doc.setTextColor(...textMuted);
+      doc.setFont("Roboto", "normal");
+      doc.setFontSize(6.8);
+      doc.text(sub, x + 4.5, y + 24);
+      const donutImg = generateDonutBase64(pct, hexColor, false);
+      doc.addImage(donutImg, 'PNG', x + 37.5, y + 8, 16, 16);
+    };
+
+    drawDonutCard(14, 85, "Minutos Jugados", st.minutes, `de ${st.teamMinutes} min. equipo`, "#0284c7", st.minsPercent);
+    drawDonutCard(76.3, 85, "Partidos Titular", st.starts, `${st.starts} de ${st.teamMatches} part.`, "#4f46e5", st.startsPercent);
+    drawDonutCard(138.6, 85, "Suplencias", st.subs, `${st.subs} de ${st.teamMatches} part.`, "#7c3aed", st.subsPercent);
+
+    drawDonutCard(14, 115.5, "Porterías a Cero", st.cleanSheets, `${st.cleanSheets} en ${st.played} jugados`, "#10b981", st.cleanSheetsPercent);
+    drawDonutCard(76.3, 115.5, "Goles Encajados", st.goalsConceded, `Promedio: ${st.avgGoals} g/p`, "#CB3524", st.goalsPercent);
+    drawDonutCard(138.6, 115.5, "Penaltis Parados", `${st.penaltiesSaved}/${st.penaltiesFaced}`, "Efectividad penaltis", "#0891b2", st.penaltiesPercent);
+
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(...borderSoft);
+    doc.roundedRect(14, 146.5, W - 28, 11.5, 3, 3, 'FD');
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(8);
+    doc.setTextColor(...navy);
+    doc.text(
+      `PARTICIPACIÓN GLOBAL:   Convocatorias: ${st.callUps}/${st.teamMatches} (${st.callUpsPercent}%)    •    Partidos Disputados: ${st.played}/${st.teamMatches} (${st.playedPercent}%)    •    Cuota de Minutos: ${st.minsPercent}%`,
+      W / 2,
+      153.8,
+      { align: 'center' }
+    );
+
+    // Telaraña Técnica + Desglose sin solapamientos
+    doc.setFillColor(...royal);
+    doc.roundedRect(14, 163.5, 3.5, 6.5, 1, 1, 'F');
+    doc.setTextColor(...textDark);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(11);
+    doc.text("TELARAÑA DE ATRIBUTOS TÉCNICOS Y PERFIL DEL PORTERO", 20, 168.5);
+
+    const radarBoxY = 173, radarBoxH = 102;
+    if (radarB64) doc.addImage(radarB64, 'PNG', 14, radarBoxY, 108, radarBoxH);
+
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(...borderSoft);
+    doc.roundedRect(126, radarBoxY, 70, radarBoxH, 4, 4, 'FD');
+    doc.setTextColor(...navy);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(8.5);
+    doc.text("DESGLOSE DE ATRIBUTOS", 132, radarBoxY + 8.5);
+    doc.line(132, radarBoxY + 11, 190, radarBoxY + 11);
+
+    const skillsArr = (Array.isArray(gk.skills) && gk.skills.length > 0) ? gk.skills : DUMMY_GOALKEEPER.skills;
+    let skY = radarBoxY + 18.5;
+    skillsArr.slice(0, 5).forEach((sk) => {
+      const val = Math.max(0, Math.min(100, Number(sk.A) || 0));
+      doc.setTextColor(...textDark);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(8);
+      doc.text(String(sk.subject || '').toUpperCase(), 132, skY);
+      doc.setTextColor(...royal);
+      doc.setFont("Roboto", "bolditalic");
+      doc.text(`${val}/100`, 190, skY, { align: 'right' });
+      doc.setFillColor(226, 232, 240);
+      doc.roundedRect(132, skY + 2, 58, 3.2, 1.5, 1.5, 'F');
+      if (val > 0) {
+        doc.setFillColor(val >= 80 ? 16 : 39, val >= 80 ? 185 : 46, val >= 80 ? 129 : 97);
+        doc.roundedRect(132, skY + 2, (58 * val) / 100, 3.2, 1.5, 1.5, 'F');
+      }
+      skY += 12.2;
+    });
+
+    doc.setDrawColor(...borderSoft);
+    doc.line(132, radarBoxY + 81.5, 190, radarBoxY + 81.5);
+    const avgSkill = Math.round(skillsArr.reduce((acc, s) => acc + (Number(s.A) || 0), 0) / (skillsArr.length || 1));
+    doc.setFillColor(...navy);
+    doc.roundedRect(132, radarBoxY + 85.5, 58, 11, 3, 3, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(8);
+    doc.text(`MEDIA TÉCNICA GLOBAL: ${avgSkill}/100`, 161, radarBoxY + 92.3, { align: 'center' });
+
+    // =========================================================
+    // PÁGINA 3: PLAN DE PARTIDO INDIVIDUAL & DECISIÓN TÉCNICA
+    // =========================================================
+    doc.addPage();
+    drawInteriorHeader("Directrices Individuales de Plan de Partido", 3);
+
+    let y3 = 36;
+    doc.setFillColor(...redAtm);
+    doc.roundedRect(14, y3, 3.5, 6.5, 1, 1, 'F');
+    doc.setTextColor(...textDark);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(11);
+    doc.text("PLAN DE PARTIDO INDIVIDUAL · DIRECTRICES TÁCTICAS", 20, y3 + 5);
+    y3 += 11;
+
+    const planCards = [
+      { t: "OBJETIVO DEFENSIVO", v: gk.matchPlan?.defensive || 'Sin directriz específica registrada.', ic: iShield, ac: redAtm },
+      { t: "OBJETIVO OFENSIVO", v: gk.matchPlan?.offensive || 'Sin directriz específica registrada.', ic: iSwords, ac: [16, 185, 129] },
+      { t: "OBJETIVO TÁCTICO", v: gk.matchPlan?.tactical || 'Sin directriz específica registrada.', ic: iTarget, ac: [2, 132, 199] },
+      { t: "ASPECTOS CLAVES Y MENTALES", v: gk.matchPlan?.keyAspects || 'Sin directriz específica registrada.', ic: iGoal, ac: [217, 119, 6] }
+    ];
+
+    planCards.forEach((pc) => {
+      doc.setFont("Roboto", "normal");
+      doc.setFontSize(9.2);
+      const lines = doc.splitTextToSize(String(pc.v), W - 44).slice(0, 6);
+      const boxH = Math.max(34, lines.length * 4.8 + 16);
+
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(...borderSoft);
+      doc.setLineWidth(0.4);
+      doc.roundedRect(14, y3, W - 28, boxH, 4, 4, 'FD');
+
+      doc.setFillColor(...pc.ac);
+      doc.roundedRect(14, y3, 3.8, boxH, 1.8, 1.8, 'F');
+
+      if (pc.ic) doc.addImage(pc.ic, 'PNG', 21, y3 + 4.5, 5, 5);
+      doc.setTextColor(...navy);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(8.8);
+      doc.text(pc.t, 28, y3 + 8.5);
+
+      doc.setTextColor(...textDark);
+      doc.setFont("Roboto", "normal");
+      doc.setFontSize(9.2);
+      doc.text(lines, 21, y3 + 16);
+      y3 += boxH + 6;
+    });
+
+    // Tarjeta Decisión Técnica al pie de Página 3
+    doc.setFillColor(...navy);
+    doc.roundedRect(14, y3 + 2, W - 28, 34, 4.5, 4.5, 'F');
+    doc.setFillColor(...redAtm);
+    doc.roundedRect(14, y3 + 2, 4.5, 34, 2, 2, 'F');
+
+    doc.setTextColor(252, 165, 165);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(8);
+    doc.text("DECISIÓN Y RECOMENDACIÓN TÉCNICA DEL DEPARTAMENTO", 23, y3 + 10);
 
     doc.setTextColor(255, 255, 255);
     doc.setFont("Roboto", "bolditalic");
-    
-    // Reducir la fuente dinámicamente si el nombre es muy largo para que no se salga
-    const fullNameCover = `${gk.number} - ${gk.name.toUpperCase()}`;
-    let fontSizeCover = 26;
-    doc.setFontSize(fontSizeCover);
-    while (doc.getTextWidth(fullNameCover) > 130 && fontSizeCover > 10) {
-        fontSizeCover -= 1;
-        doc.setFontSize(fontSizeCover);
-    }
-    doc.text(fullNameCover, rightCX, polY + polH + 32, { align: 'center' });
+    doc.setFontSize(13.5);
+    doc.text((gk.technicalDecision?.title || 'Pendiente de Valoración').toUpperCase(), 23, y3 + 18.5);
 
-    // Footer Text
-    doc.setTextColor(148, 163, 184);
-    doc.setFontSize(7);
-    doc.setFont("Roboto", "bold");
-    if(typeof doc.setCharSpace === 'function') doc.setCharSpace(2);
-    doc.text("DEPARTAMENTO DE PORTEROS", pageWidth / 2, pageHeight - 12, { align: 'center' });
-    if(typeof doc.setCharSpace === 'function') doc.setCharSpace(0);
+    doc.setFont("Roboto", "normal");
+    doc.setFontSize(8.8);
+    doc.setTextColor(226, 232, 240);
+    const reasonLines = doc.splitTextToSize(String(gk.technicalDecision?.reason || '--'), W - 42).slice(0, 3);
+    doc.text(reasonLines, 23, y3 + 25);
 
-    // --- PÁGINA 2: DASHBOARD (Antigua Página 1) ---
+    // =========================================================
+    // PÁGINA 4+: HISTORIAL COMPLETO DE PARTIDOS VISION OS
+    // =========================================================
+    let currentPageNum = 4;
     doc.addPage();
-    drawBackground();
-    drawHeader();
+    drawInteriorHeader("Historial Completo de Partidos y Actuaciones", currentPageNum);
 
-    // 1. TARJETA DE PERFIL (Izquierda)
-    doc.setFillColor(...p.card);
-    doc.setDrawColor(...p.line);
-    doc.roundedRect(15, 45, 85, 150, 4, 4, 'FD');
+    const drawMatchesTableHeader = (startY) => {
+      doc.setFillColor(...navy);
+      doc.roundedRect(14, startY, W - 28, 9.5, 2.5, 2.5, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(7.5);
+      doc.text("FECHA", 17, startY + 6.2);
+      doc.text("COMPETICIÓN", 38, startY + 6.2);
+      doc.text("RIVAL", 78, startY + 6.2);
+      doc.text("CAMPO", 124, startY + 6.2);
+      doc.text("RES.", 160, startY + 6.2, { align: 'center' });
+      doc.text("COND.", 173, startY + 6.2, { align: 'center' });
+      doc.text("MIN.", 184, startY + 6.2, { align: 'center' });
+      doc.text("G.E.", 192.5, startY + 6.2, { align: 'center' });
+      return startY + 12.5;
+    };
 
-    // Número de fondo gigante (Marca de agua)
-    doc.setTextColor(...p.watermark);
+    if (iCalendar) doc.addImage(iCalendar, 'PNG', 14, 33.5, 5.5, 5.5);
+    doc.setTextColor(...textDark);
     doc.setFont("Roboto", "bolditalic");
-    doc.setFontSize(140);
-    doc.text(String(gk.number || ''), 80, 160, { align: 'right', angle: 0 });
+    doc.setFontSize(13);
+    doc.text(`HISTORIAL COMPLETO DE PARTIDOS (${st.gkMatchesAll.length} CONVOCATORIAS)`, 21.5, 38);
 
-    // Fotografía Fundida
-    if (photoB64) {
-      doc.addImage(photoB64, 'PNG', 15, 45, 85, 102);
-    }
-    
-    // Títulos de Jugador
-    doc.setTextColor(...p.textMain);
-    doc.setFontSize(26);
-    doc.setFont("Roboto", "bolditalic");
-    if(typeof doc.setCharSpace === 'function') doc.setCharSpace(-0.5);
-    
-    // Calcular altura para evitar que se monte si el nombre es muy largo
-    const nameLines = doc.splitTextToSize(gk.name.toUpperCase(), 80);
-    doc.text(nameLines, 57, 134, { align: 'center' });
-    if(typeof doc.setCharSpace === 'function') doc.setCharSpace(0);
-    
-    // Bajamos el subtítulo dinámicamente dependiendo de si el nombre ocupa 1 o 2 líneas
-    const extraSpace = nameLines.length > 1 ? 8 : 0;
-    
-    doc.setFillColor(239, 68, 68); // Fondo rojo corporativo
-    doc.roundedRect(57 - 25, 138 + extraSpace, 50, 7, 2, 2, 'F'); // Badge rojo para resaltar el dorsal
-    doc.setTextColor(255, 255, 255); // Texto blanco
-    doc.setFontSize(9);
-    doc.setFont("Roboto", "bold");
-    doc.text(`DORSAL ${gk.number || '-'} | ${gk.team.toUpperCase()}`, 57, 143 + extraSpace, { align: 'center' });
+    let tY = drawMatchesTableHeader(43);
 
-    // Información Perfil
-    let py = 158 + (extraSpace > 0 ? 5 : 0); // Ajustamos el inicio de la info si el nombre es largo
-    const addProfileRow = (label, val) => {
-      doc.setTextColor(...p.textMuted);
+    if (st.gkMatchesAll.length === 0) {
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(...borderSoft);
+      doc.roundedRect(14, tY, W - 28, 18, 3, 3, 'FD');
+      doc.setTextColor(...textMuted);
       doc.setFont("Roboto", "bold");
       doc.setFontSize(9);
-      doc.text(label.toUpperCase(), 22, py);
-      
-      doc.setTextColor(...p.textMain);
-      doc.text(String(val).toUpperCase(), 93, py, { align: 'right' });
-      
-      doc.setDrawColor(...p.line);
-      doc.setLineWidth(0.2);
-      doc.line(22, py + 3, 93, py + 3);
-      py += 11;
-    };
-
-    addProfileRow("Nacionalidad", gk.nationality || '--');
-    addProfileRow("Edad", `${gk.age || '--'} años`);
-    addProfileRow("Pie Domin.", gk.foot || '--');
-
-    // Caja Estado de Forma
-    doc.setFillColor(...p.cardAlt);
-    doc.setDrawColor(...p.line);
-    doc.roundedRect(22, 175, 71, 15, 2, 2, 'FD'); 
-    if (iActivity) doc.addImage(iActivity, 'PNG', 26, 178, 9, 9);
-    doc.setTextColor(...p.textMuted);
-    doc.setFontSize(7);
-    doc.setFont("Roboto", "bold");
-    doc.text("FORMA ACTUAL", 38, 184);
-    
-    doc.setTextColor(16, 185, 129); // emerald-500
-    doc.setFontSize(16);
-    doc.text(String(gk.form || '5.0'), 88, 185, { align: 'right' });
-
-    // 2. PANEL DERECHO
-    const rightX = 108;
-    
-    // Título Estadísticas
-    doc.setTextColor(...p.textMain);
-    doc.setFontSize(12);
-    doc.setFont("Roboto", "bold");
-    doc.text("ESTADÍSTICAS GLOBALES TEMPORADA", rightX, 50);
-
-    // Grillas con Donuts
-    let statY = 56;
-    const drawStatBox = (px, py, title, val, subtitle, colorHex, percent) => {
-      doc.setFillColor(...p.card); 
-      doc.setDrawColor(...p.line);
-      doc.roundedRect(px, py, 54, 30, 3, 3, 'FD');
-      
-      doc.setTextColor(...p.textMuted);
-      doc.setFontSize(8);
-      doc.setFont("Roboto", "bold");
-      doc.text(title.toUpperCase(), px + 5, py + 8);
-      
-      doc.setTextColor(...p.textMain);
-      doc.setFontSize(18);
-      doc.text(String(val), px + 5, py + 19);
-
-      doc.setTextColor(...p.textMuted);
-      doc.setFontSize(7);
-      doc.setFont("Roboto", "normal");
-      doc.text(subtitle, px + 5, py + 26);
-
-      const donutB64 = generateDonutBase64(percent, colorHex, darkMode);
-      doc.addImage(donutB64, 'PNG', px + 33, py + 10, 17, 17);
-    };
-
-    drawStatBox(rightX, statY, "Minutos Jugados", gk.stats?.minutes || 0, "min. jugados totales", "#3b82f6", minsPercent);
-    drawStatBox(rightX + 59, statY, "Titularidades", gk.stats?.starts || 0, `${gk.stats?.starts || 0} de ${teamMatches} partidos`, "#8b5cf6", startsPercent);
-    drawStatBox(rightX + 118, statY, "Suplencias", gk.stats?.subs || 0, `${gk.stats?.subs || 0} de ${teamMatches} partidos`, "#6366f1", subsPercent);
-    
-    statY += 34;
-    drawStatBox(rightX, statY, "Goles Encajados", gk.stats?.goalsConceded || 0, `Promedio: ${playedMatches ? ((gk.stats?.goalsConceded || 0) / playedMatches).toFixed(2) : 0}`, "#ef4444", goalsPercent);
-    drawStatBox(rightX + 59, statY, "Porterías Cero", gk.stats?.cleanSheets || 0, "Ratio clean sheets", "#10b981", cleanSheetsPercent);
-    drawStatBox(rightX + 118, statY, "Penaltis Parados", gk.stats?.penaltiesSaved || 0, `De ${gk.stats?.penaltiesFaced || 0} penaltis`, "#06b6d4", penaltiesPercent);
-
-    // Plan de Partido
-    const planY = statY + 41;
-    doc.setTextColor(...p.textMain);
-    doc.setFontSize(12);
-    doc.setFont("Roboto", "bold");
-    if (iTarget) doc.addImage(iTarget, 'PNG', rightX, planY - 4, 5, 5);
-    doc.text("PLAN DE PARTIDO & DECISIÓN TÉCNICA", rightX + 7, planY);
-
-    // Caja Plan
-    doc.setFillColor(...p.card);
-    doc.setDrawColor(...p.line);
-    doc.roundedRect(rightX, planY + 6, 113, 56, 3, 3, 'FD');
-
-    let pLineY = planY + 16;
-    const addPlanLine = (title, text, iconImage) => {
-      if (iconImage) doc.addImage(iconImage, 'PNG', rightX + 4, pLineY - 3, 4, 4);
-      doc.setTextColor(...p.textMuted);
-      doc.setFontSize(8);
-      doc.setFont("Roboto", "bold");
-      doc.text(title, rightX + 10, pLineY);
-      
-      doc.setTextColor(...p.textMain);
-      doc.setFont("Roboto", "normal");
-      doc.text(text || '--', rightX + 10, pLineY + 5, { maxWidth: 100 });
-      pLineY += 12;
-    };
-
-    addPlanLine("OBJ. DEFENSIVO", gk.matchPlan?.defensive, iShield);
-    addPlanLine("OBJ. OFENSIVO", gk.matchPlan?.offensive, iSwords);
-    addPlanLine("OBJ. TÁCTICO", gk.matchPlan?.tactical, iGit);
-    addPlanLine("ASPECTOS CLAVES", gk.matchPlan?.keyAspects, iGoal);
-
-    // Caja Decisión Técnica
-    doc.setFillColor(...p.accentRedBg);
-    doc.setDrawColor(...p.accentRedBorder);
-    doc.roundedRect(rightX + 118, planY + 6, 54, 56, 3, 3, 'FD');
-
-    doc.setTextColor(...p.accentRedTitle);
-    doc.setFont("Roboto", "bold");
-    doc.setFontSize(8);
-    doc.text("RECOMENDACIÓN", rightX + 124, planY + 15);
-    
-    doc.setDrawColor(239, 68, 68);
-    doc.line(rightX + 124, planY + 18, rightX + 166, planY + 18);
-
-    doc.setTextColor(...p.accentRedText1);
-    doc.setFontSize(11);
-    doc.setFont("Roboto", "bolditalic");
-    doc.text(gk.technicalDecision?.title || 'Pendiente', rightX + 124, planY + 25, { maxWidth: 45 });
-
-    doc.setTextColor(...p.accentRedText2);
-    doc.setFontSize(8);
-    doc.setFont("Roboto", "normal");
-    doc.text(gk.technicalDecision?.reason || '--', rightX + 124, planY + 36, { maxWidth: 45 });
-
-    // --- PÁGINA 3: HISTORIAL DE PARTIDOS (Paginación automática) ---
-    doc.addPage();
-    drawBackground();
-    drawHeader();
-
-    if (iCalendar) doc.addImage(iCalendar, 'PNG', 15, 43, 6, 6);
-    doc.setTextColor(...p.textMain);
-    doc.setFontSize(16);
-    doc.setFont("Roboto", "bolditalic");
-    if(typeof doc.setCharSpace === 'function') doc.setCharSpace(-0.5);
-    doc.text("HISTORIAL COMPLETO DE PARTIDOS", 23, 48);
-    if(typeof doc.setCharSpace === 'function') doc.setCharSpace(0);
-
-    // Header Tabla (Ajustado con RESULTADOS, CONDICIÓN y MINUTOS)
-    let tY = 56;
-    doc.setFillColor(...p.card);
-    doc.setDrawColor(...p.line);
-    doc.roundedRect(15, tY, pageWidth - 30, 10, 2, 2, 'FD');
-    
-    doc.setTextColor(...p.textMuted);
-    doc.setFontSize(9);
-    doc.setFont("Roboto", "bold");
-    doc.text("FECHA", 20, tY + 7);
-    doc.text("COMPETICIÓN", 50, tY + 7);
-    doc.text("RIVAL", 110, tY + 7);
-    doc.text("CAMPO", 175, tY + 7);
-    doc.text("RES.", 238, tY + 7, { align: 'center' });
-    doc.text("COND.", 258, tY + 7, { align: 'center' });
-    doc.text("MIN.", 278, tY + 7, { align: 'center' });
-    tY += 14;
-
-    const gkMatchesAll = matches.filter(m => m.goalkeeperIds?.includes(gk.id)).sort((a, b) => new Date(b.date) - new Date(a.date));
-    
-    if (gkMatchesAll.length === 0) {
-      doc.setTextColor(...p.textMain);
-      doc.setFont("Roboto", "normal");
-      doc.text("No hay partidos registrados en el historial para este portero.", 20, tY + 5);
+      doc.text("No existen partidos registrados en el calendario para este portero.", W / 2, tY + 10.5, { align: 'center' });
     } else {
-      gkMatchesAll.forEach((m) => {
-        if (tY > pageHeight - 20) {
+      st.gkMatchesAll.forEach((m, idx) => {
+        if (tY > H - 24) {
+          currentPageNum += 1;
           doc.addPage();
-          drawBackground();
-          drawHeader();
-          tY = 40;
+          drawInteriorHeader("Historial Completo de Partidos (Continuación)", currentPageNum);
+          tY = drawMatchesTableHeader(36);
         }
+
+        doc.setFillColor(idx % 2 === 0 ? 255 : 246, idx % 2 === 0 ? 255 : 249, idx % 2 === 0 ? 255 : 254);
+        doc.rect(14, tY - 3.5, W - 28, 9.5, 'F');
+        doc.setDrawColor(...borderSoft);
+        doc.setLineWidth(0.25);
+        doc.line(14, tY + 6, W - 14, tY + 6);
 
         const rival = rivals.find(r => r.id === m.rivalId);
-        
-        doc.setDrawColor(...p.line);
-        doc.line(15, tY + 10, pageWidth - 15, tY + 10);
-        
-        doc.setTextColor(...p.textMuted);
-        doc.setFont("Roboto", "normal");
-        
-        const fParts = (m.date || '').split('-');
-        const fStr = fParts.length === 3 ? `${fParts[2]}/${fParts[1]}/${fParts[0]}` : m.date;
-        doc.text(fStr || '--', 20, tY + 6);
-        
-        doc.text(`${m.league || '--'} ${m.matchday ? `(J${m.matchday})` : ''}`, 50, tY + 6);
-        
-        doc.setTextColor(...p.textMain);
+        const mParts = (m.date || '').split('-');
+        const mDateStr = mParts.length === 3 ? `${mParts[2]}/${mParts[1]}/${mParts[0]}` : (m.date || '--');
+
+        doc.setTextColor(...textMuted);
         doc.setFont("Roboto", "bold");
-        doc.text(rival ? getMatchRivalName(rival, m).toUpperCase() : 'DESCONOCIDO', 110, tY + 6, { maxWidth: 60 });
-        
-        doc.setTextColor(...p.textMuted);
+        doc.setFontSize(7.5);
+        doc.text(mDateStr, 17, tY + 2.2);
+
+        const compLabel = `${m.league || 'Liga'}${m.matchday ? ` (J${m.matchday})` : ''}`;
         doc.setFont("Roboto", "normal");
-        if (iPin) doc.addImage(iPin, 'PNG', 171, tY + 3, 3, 3);
-        doc.text(m.field || '--', 175, tY + 6, { maxWidth: 50 });
-        
-        // RESULTADO
-        doc.setTextColor(...p.textMain); 
+        doc.text(doc.splitTextToSize(compLabel, 37)[0] || '--', 38, tY + 2.2);
+
+        doc.setTextColor(...textDark);
         doc.setFont("Roboto", "bold");
-        const gAtm = m.goalsMyTeam !== undefined && m.goalsMyTeam !== '' ? m.goalsMyTeam : '-';
-        const gRiv = m.goalsRival !== undefined && m.goalsRival !== '' ? m.goalsRival : '-';
-        doc.text(`${gAtm} - ${gRiv}`, 238, tY + 6, { align: 'center' });
-        
-        // CONDICIÓN (TITULAR O SUPLENTE - CON CORTAFUEGOS DE TEXTO)
+        const rivStr = rival ? getMatchRivalName(rival, m).toUpperCase() : 'RIVAL';
+        doc.text(doc.splitTextToSize(rivStr, 43)[0] || 'RIVAL', 78, tY + 2.2);
+
+        doc.setTextColor(...textMuted);
+        doc.setFont("Roboto", "normal");
+        doc.text(doc.splitTextToSize(m.field || '--', 28)[0] || '--', 124, tY + 2.2);
+
+        const hasRes = m.goalsMyTeam !== undefined && m.goalsMyTeam !== '' && m.goalsRival !== undefined && m.goalsRival !== '';
+        doc.setTextColor(...textDark);
+        doc.setFont("Roboto", "bold");
+        doc.text(hasRes ? `${m.goalsMyTeam}-${m.goalsRival}` : 'Pend.', 160, tY + 2.2, { align: 'center' });
+
         let condText = '-';
         if (m.gkStarter && m.gkStarter[gk.id] !== undefined) {
-            // Evaluamos de forma estricta para evitar que el texto "false" lo marque como TITULAR
-            const isTitular = m.gkStarter[gk.id] === true || String(m.gkStarter[gk.id]) === 'true';
-            condText = isTitular ? 'TIT' : 'SUP';
+          const isTitular = m.gkStarter[gk.id] === true || String(m.gkStarter[gk.id]) === 'true';
+          condText = isTitular ? 'TIT' : 'SUP';
         }
-        
-        if (condText === 'TIT') doc.setTextColor(16, 185, 129); // Verde Esmeralda (Titular)
-        else if (condText === 'SUP') doc.setTextColor(249, 115, 22); // Naranja Vibrante (Suplente)
-        else doc.setTextColor(...p.textMuted);
-        
-        doc.text(condText, 258, tY + 6, { align: 'center' });
+        if (condText === 'TIT') doc.setTextColor(16, 185, 129);
+        else if (condText === 'SUP') doc.setTextColor(249, 115, 22);
+        else doc.setTextColor(...textMuted);
+        doc.setFont("Roboto", "bold");
+        doc.text(condText, 173, tY + 2.2, { align: 'center' });
 
-        // MINUTOS
-        doc.setTextColor(...p.textMain);
-        const minsJugados = (m.gkMinutes && m.gkMinutes[gk.id]) ? m.gkMinutes[gk.id] : '-';
-        doc.text(String(minsJugados), 278, tY + 6, { align: 'center' });
-        
-        tY += 12;
+        const minsVal = parseInt(m.gkMinutes?.[gk.id]);
+        doc.setTextColor(...textDark);
+        doc.setFont("Roboto", "bold");
+        doc.text(!isNaN(minsVal) ? `${minsVal}'` : '-', 184, tY + 2.2, { align: 'center' });
+
+        const playedThis = !isNaN(minsVal) && minsVal > 0;
+        const geThis = playedThis ? resolveGkGoalsInMatch(m, gk.id) : null;
+        if (geThis !== null) {
+          if (geThis === 0) doc.setTextColor(16, 185, 129);
+          else doc.setTextColor(...redAtm);
+          doc.text(String(geThis), 192.5, tY + 2.2, { align: 'center' });
+        } else {
+          doc.setTextColor(...textMuted);
+          doc.text('-', 192.5, tY + 2.2, { align: 'center' });
+        }
+
+        tY += 9.5;
       });
     }
 
     doc.save(`PLAN_PARTIDO_${gk.name.replace(/\s+/g, '_').toUpperCase()}.pdf`);
-    showNotification("PDF Vectorial exportado con éxito.", "success");
+    if (showNotification) showNotification("Plan de Partido visionOS exportado con éxito", "success");
 
   } catch (error) {
-    console.error("Error generando PDF:", error);
-    showNotification("Error exportando PDF.", "error");
+    console.error("Error generando Plan de Partido PDF:", error);
+    if (showNotification) showNotification("Error exportando PDF", "error");
   }
 };
 
@@ -1954,456 +1962,1074 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
   }
 };
 
+// ==========================================
+// GENERADOR UNIFICADO DE TODOS LOS INFORMES EN ESTILO VISION OS 360°
+// ==========================================
 const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotification, matches = [], rivals = [], activeSeason = '2026/27') => {
   if (informe?.tipo === 'trimestral' || informe?.tipo === 'final') {
     return exportarInformeTrimestralPDF(gk, informe, matches, rivals, activeSeason, showNotification);
   }
+
   try {
-    showNotification(`Generando PDF Premium de ${informe.tipo.toUpperCase()}...`, "success");
-    
+    if (showNotification) {
+      showNotification(`Generando Informe ${(informe.tipo || '').toUpperCase()} con diseño visionOS...`, "success");
+    }
+
     const jspdfModule = await loadJsPDF();
     const doc = new jspdfModule.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
     await loadCustomFonts(doc);
 
-    const p = { 
-      bg: [248, 250, 252], 
-      textMain: [15, 23, 42], 
-      textMuted: [100, 116, 139], 
-      line: [226, 232, 240], 
-      card: [255, 255, 255], 
-      accent: [220, 38, 38], // Rojo Atleti
-      blueDark: [11, 19, 43] // Azul Marino Atleti
-    };
-
-    const photoB64 = await loadGkPhotoBase64(gk.photoUrl, gk.name, false);
-    
-    const safeImgLoad = (url) => new Promise(resolve => {
-        if(!url) return resolve(null);
-        const img = new Image(); img.crossOrigin = "Anonymous";
-        img.onload = () => {
-          const canvas = document.createElement('canvas'); canvas.width = img.width; canvas.height = img.height;
-          canvas.getContext('2d').drawImage(img, 0, 0); resolve(canvas.toDataURL('image/png'));
-        };
-        img.onerror = () => resolve(null); img.src = url;
+    const safeImgLoad = (url) => new Promise((resolve) => {
+      if (!url) return resolve(null);
+      const img = new Image();
+      img.crossOrigin = "Anonymous";
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = img.width;
+          canvas.height = img.height;
+          canvas.getContext('2d').drawImage(img, 0, 0);
+          resolve(canvas.toDataURL('image/png'));
+        } catch (e) {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = url;
     });
 
-    const [atletiShieldB64, rivalShieldB64, torneoLogoB64, qrCodeB64, iActivity, iTarget, iGit] = await Promise.all([
-        safeImgLoad(ESCUDO_ATM_URL),
-        informe.rivalId ? safeImgLoad(rivals?.find(r => r.id === informe.rivalId)?.shieldUrl) : Promise.resolve(null),
-        informe.logoTorneo ? safeImgLoad(informe.logoTorneo) : Promise.resolve(null),
-        // AHORA TOMA TU URL AUTOMÁTICAMENTE:
-        (informe.tipo === 'torneo' && informe.id) ? safeImgLoad(`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(`${window.location.origin}${window.location.pathname}?view=torneo&id=${informe.id}`)}&margin=1`) : Promise.resolve(null),
-        loadIconB64('activity', '#e11d48'), 
-        loadIconB64('target', '#3b82f6'), 
-        loadIconB64('gitCompare', '#10b981')
+    const st = computeGkFullTrimestralStats(gk, matches);
+    const [photoB64, atmShieldB64, torneoLogoB64, qrCodeB64] = await Promise.all([
+      loadGkPhotoBase64(gk?.photoUrl, gk?.name || 'Portero', false),
+      safeImgLoad(ESCUDO_ATM_URL),
+      informe.logoTorneo ? safeImgLoad(informe.logoTorneo) : Promise.resolve(null),
+      (informe.tipo === 'torneo' && informe.id)
+        ? safeImgLoad(`https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(`${window.location.origin}${window.location.pathname}?view=torneo&id=${informe.id}`)}&color=272E61&margin=1`)
+        : Promise.resolve(null)
     ]);
 
-    const pageWidth = 210; const pageHeight = 297;
+    const W = 210, H = 297;
+    const navy = [39, 46, 97];       // #272E61 Azul Oficial ATM
+    const royal = [35, 65, 148];     // #234194 Azul Real
+    const redAtm = [203, 53, 36];    // #CB3524 Rojo Corporativo ATM
+    const bgLight = [242, 245, 252]; // #F2F5FC Fondo visionOS
+    const textDark = [24, 34, 75];
+    const textMuted = [100, 116, 139];
+    const borderSoft = [219, 228, 243];
 
-    // ==========================================
-    // 1. PORTADA PREMIUM
-    // ==========================================
-    doc.setFillColor(...p.blueDark);
-    doc.rect(0, 0, pageWidth, pageHeight, 'F');
+    const seasonLabel = activeSeason || '2026/27';
+    const fParts = (informe.fecha || '').split('-');
+    const fechaFmt = fParts.length === 3 ? `${fParts[2]}/${fParts[1]}/${fParts[0]}` : (informe.fecha || '--');
+    const parsedBirth = parseInt(gk?.birthYear);
+    const computedAge = (!isNaN(parsedBirth) && parsedBirth > 1950) ? (new Date().getFullYear() - parsedBirth) : (gk?.age || '--');
+    const formVal = Number(parseFloat(gk?.form || 5.0)).toFixed(1);
 
-    doc.setTextColor(20, 30, 60);
-    doc.setFontSize(250);
-    doc.setFont("Roboto", "bolditalic");
-    doc.text(String(gk.number || ''), pageWidth / 2, 220, { align: 'center' });
-
-    if (photoB64) doc.addImage(photoB64, 'PNG', 35, 40, 140, 168);
-    
-    const titulos = {
-      'objetivos': "PLANIFICACIÓN Y OBJETIVOS",
-      'partido': "ANÁLISIS DE RENDIMIENTO EN PARTIDO",
-      'flash': "INFORME DE SCOUTING FLASH",
-      'torneo': "INFORME DE TORNEO",
-      'semestral': "EVALUACIÓN DE RENDIMIENTO SEMESTRAL"
+    // Metadatos dinámicos según modalidad de informe
+    const metaByType = {
+      partido: {
+        tagLeft: 'PARTIDO 360°',
+        tagRight: `${informe.partidoJornada ? `JORNADA ${informe.partidoJornada}` : 'OFICIAL'}  •  ${seasonLabel}`,
+        kicker: 'ANÁLISIS TÉCNICO-TÁCTICO DE PARTIDO',
+        subPill: `${(gk?.team || 'ATLETI').toUpperCase()}  •  VS ${(informe.rival || 'RIVAL').toUpperCase()}  •  ${fechaFmt}`,
+        hdrPrefix: 'INFORME DE PARTIDO',
+        hdrBadge: informe.partidoJornada ? `JORNADA ${informe.partidoJornada}` : 'PARTIDO',
+        floatTop: 'NOTA',
+        floatVal: `${informe.nota || '-'}/10`
+      },
+      torneo: {
+        tagLeft: 'TORNEO 360°',
+        tagRight: `${(informe.posFinalTorneo || seasonLabel).toUpperCase().substring(0, 20)}`,
+        kicker: 'MEMORIA OFICIAL DE RENDIMIENTO EN TORNEO',
+        subPill: `${(informe.titulo || 'TORNEO').toUpperCase()}  •  ${(gk?.team || 'ATLETI').toUpperCase()}  •  ${fechaFmt}`,
+        hdrPrefix: 'INFORME DE TORNEO',
+        hdrBadge: 'TORNEO',
+        floatTop: 'FORMA',
+        floatVal: `${formVal}/10`
+      },
+      semestral: {
+        tagLeft: 'SEMESTRAL 360°',
+        tagRight: `TEMPORADA ${seasonLabel}`,
+        kicker: 'EVALUACIÓN DE RENDIMIENTO SEMESTRAL',
+        subPill: `${(gk?.team || 'CANTERA ATM').toUpperCase()}  •  ${(gk?.league || 'COMPETICIÓN').toUpperCase()}  •  ${fechaFmt}`,
+        hdrPrefix: 'EVALUACIÓN SEMESTRAL',
+        hdrBadge: 'SEMESTRAL',
+        floatTop: 'FORMA',
+        floatVal: `${formVal}/10`
+      },
+      objetivos: {
+        tagLeft: 'OBJETIVOS 360°',
+        tagRight: `PLANIFICACIÓN ${seasonLabel}`,
+        kicker: 'PLANIFICACIÓN Y MATRIZ DE COMPETENCIAS',
+        subPill: `${(informe.titulo || 'PLAN DE OBJETIVOS').toUpperCase()}  •  ${(gk?.team || 'ATLETI').toUpperCase()}  •  ${fechaFmt}`,
+        hdrPrefix: 'PLAN DE OBJETIVOS',
+        hdrBadge: 'OBJETIVOS',
+        floatTop: 'FORMA',
+        floatVal: `${formVal}/10`
+      },
+      flash: {
+        tagLeft: 'SCOUTING 360°',
+        tagRight: `CAPTACIÓN  •  ${seasonLabel}`,
+        kicker: 'INFORME TÉCNICO DE SCOUTING FLASH',
+        subPill: `${(gk?.team || 'CAPTACIÓN ATM').toUpperCase()}  •  ${(informe.flashTipo || 'PERFIL PORTERO').toUpperCase()}  •  ${fechaFmt}`,
+        hdrPrefix: 'SCOUTING FLASH',
+        hdrBadge: 'SCOUTING',
+        floatTop: 'POTENCIAL',
+        floatVal: String(informe.flashPotencial || formVal).toUpperCase().substring(0, 7)
+      }
     };
-    const tituloString = titulos[informe.tipo] || "INFORME TÉCNICO";
-    
-    doc.setFontSize(11);
-    doc.setFont("Roboto", "bold");
-    doc.setTextColor(212, 175, 55); 
-    const tituloWidth = doc.getTextWidth(tituloString);
-    const centerX = (pageWidth - tituloWidth) / 2;
-    doc.text(tituloString, centerX, 230);
+    const meta = metaByType[informe.tipo] || metaByType.partido;
 
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(30);
+    // KPIs inferiores de la Portada adaptados al tipo de informe
+    let coverKpis = [];
+    if (informe.tipo === 'partido') {
+      coverKpis = [
+        { l: 'CONDICIÓN', v: (informe.partidoTitular || 'TIT').toUpperCase().substring(0, 7), c: [56, 189, 248] },
+        { l: 'MINUTOS', v: `${informe.partidoMinutos || '0'}'`, c: [255, 255, 255] },
+        { l: 'RESULTADO', v: String(informe.partidoResultado || '- : -').substring(0, 9), c: [196, 181, 253] },
+        { l: 'PARADAS', v: String(informe.statParadas ?? 0), c: [52, 211, 153] },
+        { l: 'NOTA PARTIDO', v: `${informe.nota || '-'}/10`, c: [251, 191, 36] }
+      ];
+    } else if (informe.tipo === 'torneo') {
+      const tMatches = Array.isArray(informe.partidosTorneo) ? informe.partidosTorneo : [];
+      let tMins = 0, tGoals = 0;
+      tMatches.forEach(m => {
+        tMins += parseInt(m.minutes) || 0;
+        tGoals += parseInt(m.goalsConcededByGk !== '-' && m.goalsConcededByGk !== '' && m.goalsConcededByGk !== undefined ? m.goalsConcededByGk : m.goalsRival) || 0;
+      });
+      const tAvg = tMatches.length > 0 ? (tGoals / tMatches.length).toFixed(2) : '0.00';
+      coverKpis = [
+        { l: 'PARTIDOS', v: String(tMatches.length), c: [56, 189, 248] },
+        { l: 'MINUTOS', v: `${tMins}'`, c: [255, 255, 255] },
+        { l: 'GOLES ENC.', v: String(tGoals), c: [252, 165, 165] },
+        { l: 'MEDIA G.C.', v: tAvg, c: [196, 181, 253] },
+        { l: 'PUESTO', v: String(informe.posFinalTorneo || '-').toUpperCase().substring(0, 9), c: [251, 191, 36] }
+      ];
+    } else if (informe.tipo === 'semestral') {
+      coverKpis = [
+        { l: 'JORNADA', v: String(informe.jornadaActual || st.teamMatches || '-'), c: [56, 189, 248] },
+        { l: 'CONVOCATORIAS', v: String(informe.convocatorias || st.callUps || '0'), c: [255, 255, 255] },
+        { l: 'TITULAR', v: String(informe.titular || st.starts || '0'), c: [196, 181, 253] },
+        { l: 'GOLES ENC.', v: String(informe.golesEncajados || st.goalsConceded || '0'), c: [252, 165, 165] },
+        { l: 'VALORACIÓN', v: String(informe.valoracionGeneral || 'ALTA').toUpperCase().substring(0, 8), c: [52, 211, 153] }
+      ];
+    } else if (informe.tipo === 'objetivos') {
+      const objKeys = [
+        'objDefBlocajeFrontal', 'objDefBlocajeLatRaso', 'objDefBlocajeLatMed', 'objDefDesvioRaso', 'objDefDesvioMed',
+        'objDefReduccion', 'objDefApertura', 'objDefReincorp', 'objDefBlocajeAereo', 'objDefDespeje',
+        'objOfPaseManoRaso', 'objOfPaseManoAlto', 'objOfPaseManoPicado', 'objOfPerfilamiento', 'objOfPaseRasoPie', 'objOfPaseAltoPie', 'objOfVoleas'
+      ];
+      const vals = objKeys.map(k => parseInt(informe[k])).filter(v => !isNaN(v) && v > 0);
+      const dominados = vals.filter(v => v >= 4).length;
+      const enProceso = vals.filter(v => v === 3).length;
+      const inicial = vals.filter(v => v <= 2).length;
+      const mediaObj = vals.length > 0 ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '-';
+      coverKpis = [
+        { l: 'EVALUADOS', v: String(vals.length), c: [56, 189, 248] },
+        { l: 'DOMINADOS (4-5)', v: String(dominados), c: [52, 211, 153] },
+        { l: 'EN PROCESO (3)', v: String(enProceso), c: [251, 191, 36] },
+        { l: 'INICIAL (1-2)', v: String(inicial), c: [252, 165, 165] },
+        { l: 'MEDIA / 5', v: String(mediaObj), c: [255, 255, 255] }
+      ];
+    } else {
+      coverKpis = [
+        { l: 'PERFIL', v: String(informe.flashTipo || '-').toUpperCase().substring(0, 8), c: [56, 189, 248] },
+        { l: 'ALTURA', v: String(informe.flashAltura || gk?.height || '-').substring(0, 8), c: [255, 255, 255] },
+        { l: 'NIVEL', v: String(informe.flashNivel || '-').toUpperCase().substring(0, 8), c: [196, 181, 253] },
+        { l: 'CONCENTR.', v: `${informe.flashConcentracionNota || '-'}/5`, c: [52, 211, 153] },
+        { l: 'VEREDICTO', v: String(informe.flashEstado || 'ACTIVO').toUpperCase().substring(0, 8), c: [251, 191, 36] }
+      ];
+    }
+
+    // =========================================================
+    // PÁGINA 1: PORTADA ESPECTACULAR VISION OS CORPORATIVA ATM
+    // =========================================================
+    doc.setFillColor(26, 35, 78);
+    doc.rect(0, 0, W, H, 'F');
+
+    doc.setFillColor(39, 46, 97);
+    doc.triangle(0, 0, W, 0, 0, 145, 'F');
+    doc.setFillColor(...redAtm);
+    doc.rect(0, 0, W, 4, 'F');
+
+    // Dorsal monumental de marca de agua
+    doc.setTextColor(34, 48, 102);
     doc.setFont("Roboto", "bolditalic");
-    doc.text(gk.name.toUpperCase(), pageWidth / 2, 242, { align: 'center' });
+    doc.setFontSize(230);
+    doc.text(String(gk?.number || '1'), W - 16, 175, { align: 'right' });
 
-    doc.setFillColor(220, 38, 38);
-    let subtitleText = `${gk.team || 'ATLETI'} | ${informe.fecha || ''}`;
-    if (informe.tipo === 'torneo' && informe.titulo) subtitleText = `${informe.titulo.toUpperCase()} | ${gk.team} | ${informe.fecha}`;
-    
-    doc.setFontSize(9);
-    doc.setFont("Roboto", "bold");
-    const textWidth = doc.getTextWidth(subtitleText) + 8;
-    doc.roundedRect((pageWidth / 2) - (textWidth / 2), 249, textWidth, 6, 2, 2, 'F');
+    // Insignia Doble Corporativa Superior (Blanco Perla + Rojo Atlético)
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(10);
+    const leftW = doc.getTextWidth(meta.tagLeft) + 12;
+    doc.setFontSize(10.5);
+    const rightW = Math.min(92, doc.getTextWidth(meta.tagRight) + 14);
+    const totalBadgeW = leftW + rightW;
+
+    doc.setFillColor(...redAtm);
+    doc.setDrawColor(255, 255, 255);
+    doc.setLineWidth(0.45);
+    doc.roundedRect(16, 17, totalBadgeW, 14, 4.5, 4.5, 'FD');
+
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(16.6, 17.6, leftW, 12.8, 4, 4, 'F');
+
+    doc.setTextColor(...navy);
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(9.8);
+    doc.text(meta.tagLeft, 16.6 + leftW / 2, 25.4, { align: 'center' });
+
     doc.setTextColor(255, 255, 255);
-    doc.text(subtitleText, pageWidth / 2, 253.5, { align: 'center' });
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(10.2);
+    doc.text(meta.tagRight, 16.6 + leftW + rightW / 2 - 0.3, 25.5, { align: 'center', maxWidth: rightW - 4 });
 
-    // Logos Inferiores Alineados
-    if (atletiShieldB64) doc.addImage(atletiShieldB64, 'PNG', pageWidth - 45, 255, 30, 30);
+    // Medallón Perla Escudo ATM (y Logo de Torneo si procede)
     if (informe.tipo === 'torneo' && torneoLogoB64) {
-        // Logo de torneo equilibrado en la izquierda, misma altura
-        doc.addImage(torneoLogoB64, 'PNG', 15, 255, 30, 30); 
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(W - 63, 13, 22, 22, 5, 5, 'F');
+      doc.addImage(torneoLogoB64, 'PNG', W - 60.5, 15.5, 17, 17);
+    }
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(W - 38, 13, 22, 22, 5, 5, 'F');
+    if (atmShieldB64) doc.addImage(atmShieldB64, 'PNG', W - 35.5, 15.5, 17, 17);
+
+    // Retrato central fundido del portero en marco estudio visionOS
+    doc.setFillColor(35, 56, 122);
+    doc.setDrawColor(125, 211, 252);
+    doc.setLineWidth(0.5);
+    doc.roundedRect(35, 42, 140, 146, 8, 8, 'FD');
+    if (photoB64) {
+      doc.addImage(photoB64, 'PNG', 37, 44, 136, 142);
     }
 
-    // Dibujar Código QR Centrado (Solo Torneo)
+    // Etiqueta flotante superior derecha sobre retrato
+    doc.setFillColor(16, 185, 129);
+    doc.roundedRect(140, 49, 29, 12, 3.5, 3.5, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(6.3);
+    doc.text(meta.floatTop, 154.5, 53.5, { align: 'center' });
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(10.5);
+    doc.text(meta.floatVal, 154.5, 59.2, { align: 'center' });
+
+    // Si es Torneo con QR activo, placa cristal con QR en esquina inferior izquierda del retrato
     if (informe.tipo === 'torneo' && qrCodeB64) {
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(41, 158, 24, 25, 3.5, 3.5, 'F');
+      doc.addImage(qrCodeB64, 'PNG', 43, 159.5, 20, 20);
+      doc.setTextColor(...navy);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(5.2);
+      doc.text("QR INTERACTIVO", 53, 181.6, { align: 'center' });
+    }
+
+    // Subtítulo Dorado 100% centrado
+    if (typeof doc.setCharSpace === 'function') doc.setCharSpace(0);
+    doc.setTextColor(251, 191, 36);
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(12);
+    doc.text(meta.kicker, W / 2, 202, { align: 'center' });
+
+    // Nombre del portero auto-escalable centrado
+    const coverName = `${gk?.number ? `#${gk.number} ` : ''}${(gk?.name || 'PORTERO').toUpperCase()}`;
+    let coverNameSize = 30;
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(coverNameSize);
+    while (doc.getTextWidth(coverName) > 176 && coverNameSize > 16) {
+      coverNameSize -= 1;
+      doc.setFontSize(coverNameSize);
+    }
+    doc.setTextColor(255, 255, 255);
+    doc.text(coverName, W / 2, 215.5, { align: 'center' });
+
+    // Píldora Rojiblanca Categoría + Contexto + Fecha
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(8.5);
+    const subW = Math.min(182, doc.getTextWidth(meta.subPill) + 14);
+    doc.setFillColor(...redAtm);
+    doc.roundedRect((W - subW) / 2, 222, subW, 8.5, 4, 4, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.text(meta.subPill, W / 2, 227.5, { align: 'center', maxWidth: 176 });
+
+    // Tarjeta Cristal Inferior con 5 KPIs en Portada
+    doc.setFillColor(30, 44, 96);
+    doc.setDrawColor(148, 163, 184);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(16, 239, W - 32, 34, 5, 5, 'FD');
+
+    const colW = (W - 32) / 5;
+    coverKpis.forEach((k, idx) => {
+      const kx = 16 + idx * colW + colW / 2;
+      if (idx > 0) {
+        doc.setDrawColor(71, 85, 135);
+        doc.line(16 + idx * colW, 245, 16 + idx * colW, 267);
+      }
+      doc.setTextColor(...k.c);
+      doc.setFont("Roboto", "bolditalic");
+      let vSize = 15.5;
+      doc.setFontSize(vSize);
+      while (doc.getTextWidth(String(k.v)) > colW - 5 && vSize > 9.5) {
+        vSize -= 1;
+        doc.setFontSize(vSize);
+      }
+      doc.text(String(k.v), kx, 255, { align: 'center' });
+      doc.setTextColor(203, 213, 225);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(6.6);
+      doc.text(k.l, kx, 264, { align: 'center' });
+    });
+
+    doc.setTextColor(148, 163, 184);
+    doc.setFont("Roboto", "bold");
+    doc.setFontSize(7.5);
+    doc.text("DEPARTAMENTO DE PORTEROS  •  CLUB ATLÉTICO DE MADRID", W / 2, 286, { align: 'center' });
+
+    // =========================================================
+    // SISTEMA INTERIOR VISION OS (CABECERA, FICHA PORTERO Y BENTO)
+    // =========================================================
+    let pageNum = 1;
+    let curY = 35;
+
+    const addInteriorPage = (sectionSub) => {
+      pageNum += 1;
+      doc.addPage();
+      doc.setFillColor(...bgLight);
+      doc.rect(0, 0, W, H, 'F');
+
+      // Barra superior corporativa visionOS
+      doc.setFillColor(...navy);
+      doc.rect(0, 0, W, 28, 'F');
+      doc.setFillColor(...redAtm);
+      doc.rect(0, 0, W, 2.2, 'F');
+
+      // Medallón perla escudo ATM
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(14, 6, 16, 16, 3.5, 3.5, 'F');
+      if (atmShieldB64) doc.addImage(atmShieldB64, 'PNG', 16, 8, 12, 12);
+
+      const hdrTitle = `${meta.hdrPrefix} · ${(gk?.name || 'PORTERO').toUpperCase()}`;
+      let hdrSize = 13.5;
+      doc.setFont("Roboto", "bolditalic");
+      doc.setFontSize(hdrSize);
+      while (doc.getTextWidth(hdrTitle) > 116 && hdrSize > 9.5) {
+        hdrSize -= 0.5;
+        doc.setFontSize(hdrSize);
+      }
+      doc.setTextColor(255, 255, 255);
+      doc.text(hdrTitle, 34, 14);
+
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(7.8);
+      doc.setTextColor(186, 230, 253);
+      doc.text(`${sectionSub.toUpperCase()}  •  ${gk?.team || 'ACADEMIA'}  •  ${fechaFmt}`, 34, 20);
+
+      // Píldora derecha
+      doc.setFillColor(...redAtm);
+      doc.roundedRect(W - 54, 8.5, 40, 11, 3, 3, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(7.8);
+      doc.setFont("Roboto", "bold");
+      doc.text(meta.hdrBadge, W - 34, 15.3, { align: 'center' });
+
+      // Pie institucional numerado
+      doc.setDrawColor(...borderSoft);
+      doc.setLineWidth(0.3);
+      doc.line(14, H - 12, W - 14, H - 12);
+      doc.setTextColor(...textMuted);
+      doc.setFontSize(7);
+      doc.setFont("Roboto", "bold");
+      doc.text("CLUB ATLÉTICO DE MADRID · DEPARTAMENTO DE PORTEROS · DOSSIER OFICIAL", 14, H - 7.5);
+      doc.text(`PÁG. ${pageNum}`, W - 14, H - 7.5, { align: 'right' });
+
+      curY = 35;
+    };
+
+    const ensureSpace = (neededH, sectionSub = 'Continuación del Informe') => {
+      if (curY + neededH > H - 18) {
+        addInteriorPage(sectionSub);
+        return true;
+      }
+      return false;
+    };
+
+    // Cabecera de Ficha Oficial del Portero en Página 2 (idéntica al Trimestral 360°)
+    const drawGkIdentityBanner = (boxLabel = 'ESTADO DE FORMA', boxVal = formVal, boxSub = `Temp. ${seasonLabel}`) => {
+      doc.setFillColor(...navy);
+      doc.roundedRect(14, curY, W - 28, 36, 4.5, 4.5, 'F');
+
+      doc.setFillColor(51, 88, 158);
+      doc.roundedRect(18, curY + 3.5, 24, 29, 3, 3, 'F');
+      if (photoB64) doc.addImage(photoB64, 'PNG', 18, curY + 3.5, 24, 29);
+
+      doc.setTextColor(125, 211, 252);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(7.3);
+      doc.text("FICHA TÉCNICA OFICIAL DEL PORTERO", 47, curY + 8.5);
+
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("Roboto", "bolditalic");
+      doc.setFontSize(16);
+      doc.text(`${gk?.number ? `#${gk.number} · ` : ''}${(gk?.name || 'PORTERO').toUpperCase()}`, 47, curY + 16.5);
+
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(8.3);
+      doc.setTextColor(226, 232, 240);
+      doc.text(`${gk?.team || 'Academia'}  |  ${gk?.league || 'Competición'} ${gk?.group ? `(${gk.group})` : ''}`, 47, curY + 23);
+
+      doc.setFontSize(7.8);
+      doc.setTextColor(186, 230, 253);
+      doc.text(
+        `Nac.: ${(gk?.nationality || 'España').toUpperCase()}   •   Edad: ${computedAge} años   •   Pie: ${gk?.foot || 'Derecho'}   •   Mano: ${gk?.hand || 'Derecha'}`,
+        47,
+        curY + 30
+      );
+
+      doc.setFillColor(26, 34, 76);
+      doc.setDrawColor(56, 189, 248);
+      doc.setLineWidth(0.35);
+      doc.roundedRect(W - 54, curY + 3.5, 36, 29, 3.5, 3.5, 'FD');
+      doc.setTextColor(148, 163, 184);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(6.2);
+      doc.text(boxLabel.toUpperCase(), W - 36, curY + 9.2, { align: 'center' });
+      doc.setTextColor(52, 211, 153);
+      doc.setFont("Roboto", "bolditalic");
+      doc.setFontSize(15.5);
+      doc.text(String(boxVal), W - 36, curY + 19.2, { align: 'center' });
+      doc.setTextColor(226, 232, 240);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(6.8);
+      doc.text(String(boxSub), W - 36, curY + 27.8, { align: 'center' });
+
+      curY += 42;
+    };
+
+    const drawSectionTitle = (title, accent = redAtm, sectionSub) => {
+      ensureSpace(16, sectionSub || title);
+      doc.setFillColor(...accent);
+      doc.roundedRect(14, curY, 3.5, 6.5, 1, 1, 'F');
+      doc.setTextColor(...textDark);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(10.8);
+      doc.text(title.toUpperCase(), 20, curY + 5);
+      curY += 9.5;
+    };
+
+    const drawBentoKpiRow = (items, cols = 4, sectionSub) => {
+      const gap = 3.5;
+      const cardW = (W - 28 - gap * (cols - 1)) / cols;
+      const cardH = 19;
+      for (let i = 0; i < items.length; i += cols) {
+        ensureSpace(cardH + 4, sectionSub);
+        const rowItems = items.slice(i, i + cols);
+        rowItems.forEach((it, idx) => {
+          const bx = 14 + idx * (cardW + gap);
+          doc.setFillColor(255, 255, 255);
+          doc.setDrawColor(...borderSoft);
+          doc.setLineWidth(0.4);
+          doc.roundedRect(bx, curY, cardW, cardH, 3, 3, 'FD');
+
+          doc.setTextColor(...textMuted);
+          doc.setFont("Roboto", "bold");
+          doc.setFontSize(6.8);
+          doc.text(String(it.l || '').toUpperCase(), bx + 4, curY + 6.2);
+
+          doc.setTextColor(...(it.color || textDark));
+          doc.setFont("Roboto", "bolditalic");
+          let fs = 13.5;
+          doc.setFontSize(fs);
+          const valStr = String(it.v !== undefined && it.v !== '' ? it.v : '--');
+          while (doc.getTextWidth(valStr) > cardW - 8 && fs > 8.5) {
+            fs -= 0.5;
+            doc.setFontSize(fs);
+          }
+          doc.text(valStr, bx + 4, curY + 14.8);
+        });
+        curY += cardH + 3.5;
+      }
+      curY += 2;
+    };
+
+    const drawVisionTextCard = (title, rawText, accent = navy, forceShow = false, sectionSub) => {
+      const clean = rawText !== undefined && rawText !== null ? String(rawText).trim() : '';
+      if (!clean && !forceShow) return;
+      const content = clean || 'Sin observaciones adicionales registradas en este apartado.';
+      doc.setFont("Roboto", "normal");
+      doc.setFontSize(8.8);
+      const lines = doc.splitTextToSize(content, W - 40).slice(0, 14);
+      const boxH = Math.max(20, lines.length * 4.4 + 12.5);
+      ensureSpace(boxH + 4.5, sectionSub);
+
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(...borderSoft);
+      doc.setLineWidth(0.4);
+      doc.roundedRect(14, curY, W - 28, boxH, 3.5, 3.5, 'FD');
+
+      doc.setFillColor(...accent);
+      doc.roundedRect(14, curY, 3.2, boxH, 1.5, 1.5, 'F');
+
+      doc.setTextColor(...navy);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(8);
+      doc.text(title.toUpperCase(), 20.5, curY + 6.8);
+
+      doc.setTextColor(...textDark);
+      doc.setFont("Roboto", "normal");
+      doc.setFontSize(8.8);
+      doc.text(lines, 20.5, curY + 12.8);
+
+      curY += boxH + 4;
+    };
+
+    const drawPillarsRow4 = (pilares, maxVal = 5, sectionSub) => {
+      ensureSpace(26, sectionSub);
+      pilares.forEach((pil, i) => {
+        const px = 14 + i * 46.2;
+        const val = parseInt(pil.v) || 0;
         doc.setFillColor(255, 255, 255);
-        doc.roundedRect(pageWidth / 2 - 12.5, 257, 25, 25, 2, 2, 'F');
-        doc.addImage(qrCodeB64, 'PNG', pageWidth / 2 - 11.5, 258, 23, 23);
-        doc.setTextColor(255, 255, 255);
-        doc.setFontSize(6);
+        doc.setDrawColor(...borderSoft);
+        doc.roundedRect(px, curY, 43.4, 22, 3.5, 3.5, 'FD');
+
+        doc.setTextColor(...textMuted);
         doc.setFont("Roboto", "bold");
-        doc.text("ESCANEAR INFORME", pageWidth / 2, 285, { align: 'center' });
+        doc.setFontSize(6.8);
+        doc.text(pil.l.toUpperCase(), px + 21.7, curY + 6.8, { align: 'center' });
+
+        const totalDotsW = (maxVal - 1) * 5.8;
+        let dotX = px + 21.7 - totalDotsW / 2;
+        for (let d = 1; d <= maxVal; d++) {
+          if (d <= val) doc.setFillColor(...redAtm); else doc.setFillColor(226, 232, 240);
+          doc.circle(dotX, curY + 15, 2.1, 'F');
+          dotX += 5.8;
+        }
+      });
+      curY += 26.5;
+    };
+
+    const drawDotsBentoGrid = (items, maxP = 5, sectionSub) => {
+      const rows = Math.ceil(items.length / 2);
+      const gridH = rows * 10.5 + 8;
+      ensureSpace(gridH + 5, sectionSub);
+
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(...borderSoft);
+      doc.setLineWidth(0.4);
+      doc.roundedRect(14, curY, W - 28, gridH, 3.5, 3.5, 'FD');
+
+      // Línea divisoria central suave
+      doc.setDrawColor(...borderSoft);
+      doc.line(W / 2, curY + 5, W / 2, curY + gridH - 5);
+
+      items.forEach((it, idx) => {
+        const col = idx % 2;
+        const row = Math.floor(idx / 2);
+        const xBase = col === 0 ? 19 : (W / 2 + 5);
+        const yRow = curY + 9.5 + row * 10.5;
+        const score = parseInt(informe[it.k]) || 0;
+
+        doc.setTextColor(...textDark);
+        doc.setFont("Roboto", "bold");
+        doc.setFontSize(8);
+        const lbl = doc.splitTextToSize(it.l, 44)[0] || it.l;
+        doc.text(lbl, xBase, yRow);
+
+        let dX = xBase + 46;
+        for (let d = 1; d <= maxP; d++) {
+          if (d <= score) {
+            if (score >= maxP - 1) doc.setFillColor(16, 185, 129);
+            else if (score <= 2) doc.setFillColor(...redAtm);
+            else doc.setFillColor(...royal);
+          } else {
+            doc.setFillColor(226, 232, 240);
+          }
+          doc.circle(dX, yRow - 1.2, 1.85, 'F');
+          dX += 5.2;
+        }
+
+        doc.setTextColor(...textMuted);
+        doc.setFont("Roboto", "bold");
+        doc.setFontSize(7.2);
+        doc.text(`${score}/${maxP}`, xBase + 82, yRow, { align: 'right' });
+      });
+
+      curY += gridH + 5.5;
+    };
+
+    const drawVerdictBanner = (labelPrefix, rawVal, sectionSub) => {
+      const val = String(rawVal || 'ALTA').toUpperCase();
+      ensureSpace(18, sectionSub);
+      let bgCol = navy;
+      if (val.includes('EXCEP') || val.includes('INCORP') || val.includes('FICHA') || val.includes('APTO')) bgCol = [16, 185, 129];
+      else if (val.includes('BAJ') || val.includes('NO CONT')) bgCol = redAtm;
+      else if (val.includes('MED') || val.includes('SEGUI')) bgCol = [234, 179, 8];
+
+      doc.setFillColor(...bgCol);
+      doc.roundedRect(14, curY + 1, W - 28, 13.5, 3.5, 3.5, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("Roboto", "bolditalic");
+      doc.setFontSize(10.8);
+      doc.text(`${labelPrefix.toUpperCase()}:  ${val}`, W / 2, curY + 9.5, { align: 'center' });
+      curY += 18;
+    };
+
+    // =========================================================
+    // CONTENIDO ESPECÍFICO POR MODALIDAD DE INFORME
+    // =========================================================
+
+    // 1. INFORME DE PARTIDO VISION OS
+    if (informe.tipo === 'partido') {
+      addInteriorPage("Análisis Técnico-Táctico de Partido");
+      drawGkIdentityBanner("NOTA PARTIDO", `${informe.nota || '-'}/10`, `${informe.partidoTitular || 'Titular'} · ${informe.partidoMinutos || 0}'`);
+
+      // Marcador Oficial del Encuentro
+      doc.setFillColor(...navy);
+      doc.roundedRect(14, curY, W - 28, 22, 4, 4, 'F');
+      doc.setFillColor(...redAtm);
+      doc.roundedRect(14, curY, 4.5, 22, 2, 2, 'F');
+
+      doc.setTextColor(125, 211, 252);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(7.5);
+      doc.text(`${(informe.partidoCompeticion || 'COMPETICIÓN OFICIAL').toUpperCase()}  •  JORNADA ${informe.partidoJornada || '-'}`, 22, curY + 7.5);
+
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("Roboto", "bolditalic");
+      doc.setFontSize(14.5);
+      doc.text(`VS ${(informe.rival || 'RIVAL').toUpperCase()}`, 22, curY + 16.5);
+
+      // Píldora Resultado Derecha
+      doc.setFillColor(...redAtm);
+      doc.roundedRect(W - 58, curY + 4, 40, 14, 3, 3, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("Roboto", "bolditalic");
+      doc.setFontSize(13);
+      doc.text(informe.partidoResultado || '- : -', W - 38, curY + 13.2, { align: 'center' });
+      curY += 27.5;
+
+      drawSectionTitle("Registro Rápido de Acciones en Partido", redAtm, "Métricas de Partido");
+      drawBentoKpiRow([
+        { l: 'Paradas', v: informe.statParadas ?? 0, color: [16, 185, 129] },
+        { l: 'Salidas', v: informe.statSalidas ?? 0 },
+        { l: 'Centros Bloc./Desp.', v: informe.statCentros ?? 0 },
+        { l: 'Pases / Distr.', v: informe.statPases ?? 0 },
+        { l: 'Duelos 1 vs 1', v: informe.stat1v1 ?? 0, color: royal },
+        { l: 'Acciones A.B.P.', v: informe.statABP ?? 0 },
+        { l: 'Errores', v: informe.statErrores ?? 0, color: redAtm },
+        { l: 'Goles Recibidos', v: informe.statGoles ?? 0, color: redAtm }
+      ], 4, "Métricas de Partido");
+
+      drawSectionTitle("Valoración Global por Áreas (1 a 5)", royal, "Valoración por Áreas");
+      drawPillarsRow4([
+        { l: 'Rend. Técnico', v: informe.valTecnicoPartido || 3 },
+        { l: 'Rend. Táctico', v: informe.valTacticoPartido || 3 },
+        { l: 'Rend. Físico', v: informe.valFisicoPartido || 3 },
+        { l: 'Rend. Mental', v: informe.valMentalPartido || 3 }
+      ], 5, "Valoración por Áreas");
+
+      // Bloques Técnicos Específicos Post-Partido
+      const partidoFields = [
+        { t: 'Paradas Relevantes', val: informe.valParadas, obs: informe.obsParadas },
+        { t: 'Goles Recibidos', val: informe.valGoles !== '' && informe.valGoles !== undefined ? `${informe.valGoles} Goles` : '', obs: informe.obsGoles },
+        { t: 'Juego Aéreo', val: informe.valAereo, obs: informe.obsAereo },
+        { t: 'Juego con los Pies', val: informe.valPies, obs: informe.obsPies },
+        { t: 'Acciones Fuera del Área', val: informe.valFueraArea, obs: informe.obsFueraArea },
+        { t: 'Situaciones 1 vs 1', val: informe.val1v1, obs: informe.obs1v1 },
+        { t: 'Balón Parado (A.B.P.)', val: informe.valABP, obs: informe.obsABP },
+        { t: 'Comunicación y Organización', val: informe.valComunicacion, obs: informe.obsComunicacion },
+        { t: 'Aspecto Mental y Competitivo', val: informe.valMental, obs: informe.obsMental }
+      ].filter(f => (f.val && String(f.val).trim() !== '') || (f.obs && String(f.obs).trim() !== ''));
+
+      if (partidoFields.length > 0) {
+        drawSectionTitle("Desglose Técnico-Táctico Post-Partido", redAtm, "Desglose Post-Partido");
+        partidoFields.forEach((f) => {
+          const combined = `${f.val ? `[ ${String(f.val).toUpperCase()} ]  ` : ''}${f.obs || ''}`.trim();
+          const isAlert = String(f.val || '').toLowerCase().includes('mal') || String(f.val || '').toLowerCase().includes('debil');
+          drawVisionTextCard(f.t, combined, isAlert ? redAtm : navy, false, "Desglose Post-Partido");
+        });
+      }
+
+      const cronoStr = Array.isArray(informe.partidoCronologiaList) && informe.partidoCronologiaList.length > 0
+        ? informe.partidoCronologiaList.map(c => `• [${c.minuto}]  ${c.accion}`).join('\n')
+        : '';
+
+      if (cronoStr || informe.partidoVideos || informe.partidoComparativa || informe.planFortalezas || informe.planDebilidades || informe.planObjetivos) {
+        drawSectionTitle("Cronología y Plan de Mejora Semanal", royal, "Plan de Mejora Post-Partido");
+        drawVisionTextCard("Cronología de Acciones Clave", cronoStr, royal, false, "Plan de Mejora Post-Partido");
+        drawVisionTextCard("Fortalezas Mostradas", informe.planFortalezas, [16, 185, 129], false, "Plan de Mejora Post-Partido");
+        drawVisionTextCard("Aspectos a Corregir", informe.planDebilidades, redAtm, false, "Plan de Mejora Post-Partido");
+        drawVisionTextCard("Objetivos para la Semana", informe.planObjetivos, navy, false, "Plan de Mejora Post-Partido");
+        drawVisionTextCard("Enlaces de Vídeo", informe.partidoVideos, royal, false, "Plan de Mejora Post-Partido");
+        drawVisionTextCard("Comparativa Evolutiva", informe.partidoComparativa, navy, false, "Plan de Mejora Post-Partido");
+      }
     }
 
-    // ==========================================
-    // 2. SISTEMA DE DIBUJO ESTRUCTURADO (INTERIOR)
-    // ==========================================
-    doc.addPage();
-    doc.setFillColor(...p.bg);
-    doc.rect(0, 0, pageWidth, pageHeight, 'F');
+    // 2. INFORME DE TORNEO VISION OS
+    else if (informe.tipo === 'torneo') {
+      addInteriorPage("Resumen Ejecutivo y Partidos del Torneo");
+      drawGkIdentityBanner("TORNEO", (informe.posFinalTorneo || 'ACTIVO').toUpperCase().substring(0, 9), gk?.team || 'Academia');
 
-    let currentY = 45;
+      // Tarjeta Destacada del Torneo + Medalla Vectorial
+      doc.setFillColor(...navy);
+      doc.roundedRect(14, curY, W - 28, 25, 4, 4, 'F');
+      doc.setFillColor(...redAtm);
+      doc.roundedRect(14, curY, 4.5, 25, 2, 2, 'F');
 
-    const drawPageHeader = () => {
-        doc.setFillColor(...p.card); doc.rect(0, 0, pageWidth, 30, 'F');
-        doc.setDrawColor(...p.line); doc.setLineWidth(0.5); doc.line(0, 30, pageWidth, 30);
-        doc.setTextColor(...p.textMain); doc.setFontSize(18); doc.setFont("Roboto", "bolditalic");
-        doc.text(tituloString, 15, 18);
-        doc.setFontSize(9); doc.setFont("Roboto", "bold"); doc.setTextColor(...p.textMuted);
-        
-        const fParts = (informe.fecha || '').split('-');
-        const fStr = fParts.length === 3 ? `${fParts[2]}-${fParts[1]}-${fParts[0]}` : informe.fecha; // Formato DD-MM-YYYY
+      doc.setTextColor(125, 211, 252);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(7.5);
+      doc.text(`${(informe.ubicacionTorneo || 'SEDE OFICIAL').toUpperCase()}  •  HOTEL: ${(informe.hotelTorneo || '-').toUpperCase()}`, 22, curY + 7.5);
 
-        if (informe.tipo === 'torneo') {
-            doc.text(`${informe.titulo || ''} • ${gk.team} • ${fStr}`, 15, 24);
-        } else if (informe.rival) {
-            doc.text(`VS ${informe.rival.toUpperCase()} • `, 15, 24);
-            doc.setTextColor(220, 38, 38); // Rojo corporativo
-            doc.text(fStr, 15 + doc.getTextWidth(`VS ${informe.rival.toUpperCase()} • `), 24);
-        } else {
-            doc.text(fStr, 15, 24);
-        }
-        
-        if (atletiShieldB64) doc.addImage(atletiShieldB64, 'PNG', pageWidth - 25, 5, 20, 20);
-        if (informe.tipo === 'torneo' && torneoLogoB64) doc.addImage(torneoLogoB64, 'PNG', 150, 5, 20, 20);
-    };
-    drawPageHeader();
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("Roboto", "bolditalic");
+      doc.setFontSize(14.5);
+      doc.text(String(informe.titulo || 'TORNEO OFICIAL').toUpperCase(), 22, curY + 16.5, { maxWidth: 112 });
 
-    const checkPageBreak = (requiredHeight) => {
-        if (currentY + requiredHeight > pageHeight - 20) {
-            doc.addPage(); doc.setFillColor(...p.bg); doc.rect(0, 0, pageWidth, pageHeight, 'F');
-            drawPageHeader(); currentY = 45;
-            return true;
-        }
-        return false;
-    };
+      const posLower = String(informe.posFinalTorneo || '').toLowerCase();
+      let mColor = [35, 65, 148];
+      let mText = String(informe.posFinalTorneo || 'PARTICIPANTE').toUpperCase();
+      if (posLower.includes('campe') && !posLower.includes('sub')) { mColor = [234, 179, 8]; mText = 'CAMPEÓN'; }
+      else if (posLower.includes('subcampe') || posLower.includes('segundo')) { mColor = [148, 163, 184]; mText = 'SUBCAMPEÓN'; }
+      else if (posLower.includes('tercer') || posLower.includes('3')) { mColor = [180, 83, 9]; mText = '3º PUESTO'; }
 
-    const printHeader = (title, iconB64 = null) => {
-        checkPageBreak(15);
-        if (iconB64) {
-            doc.addImage(iconB64, 'PNG', 15, currentY - 1, 6, 6);
-            doc.setTextColor(...p.textMain); doc.setFontSize(12); doc.setFont("Roboto", "bold");
-            doc.text(title.toUpperCase(), 23, currentY + 3.5);
-        } else {
-            doc.setFillColor(...p.accent); doc.roundedRect(15, currentY, 4, 8, 1, 1, 'F');
-            doc.setTextColor(...p.textMain); doc.setFontSize(12); doc.setFont("Roboto", "bold");
-            doc.text(title.toUpperCase(), 23, currentY + 6.5);
-        }
-        currentY += 12;
-    };
+      doc.setFillColor(...mColor);
+      doc.roundedRect(W - 64, curY + 4.5, 46, 16, 3, 3, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(6.2);
+      doc.text("CLASIFICACIÓN FINAL", W - 41, curY + 9.5, { align: 'center' });
+      doc.setFont("Roboto", "bolditalic");
+      doc.setFontSize(10.5);
+      doc.text(mText, W - 41, curY + 16.8, { align: 'center' });
+      curY += 30;
 
-    const printBox = (x, y, w, h, label, value, bg = p.card) => {
-        doc.setFillColor(...bg); doc.setDrawColor(...p.line); doc.roundedRect(x, y, w, h, 2, 2, 'FD');
-        doc.setTextColor(...p.textMuted); doc.setFontSize(7); doc.setFont("Roboto", "bold"); 
-        if (bg !== p.card) doc.setTextColor(203, 213, 225); 
-        doc.text(label.toUpperCase(), x + 4, y + 5.5);
-        if (bg === p.card) doc.setTextColor(...p.textMain); else doc.setTextColor(255, 255, 255);
-        doc.setFontSize(11); doc.setFont("Roboto", "bolditalic"); doc.text(String(value || '--'), x + 4, y + 12, { maxWidth: w - 8 });
-    };
+      // KPIs del Torneo + Contexto
+      const tMatches = Array.isArray(informe.partidosTorneo) ? informe.partidosTorneo : [];
+      let minsTot = 0, golesTot = 0;
+      tMatches.forEach(m => {
+        minsTot += parseInt(m.minutes) || 0;
+        golesTot += parseInt(m.goalsConcededByGk !== '-' && m.goalsConcededByGk !== '' && m.goalsConcededByGk !== undefined ? m.goalsConcededByGk : m.goalsRival) || 0;
+      });
+      const mediaG = tMatches.length > 0 ? (golesTot / tMatches.length).toFixed(2) : '0.00';
 
-    const printText = (label, text) => {
-        if (!text || text.trim() === '') return;
-        const width = pageWidth - 30; doc.setFont("Roboto", "normal"); doc.setFontSize(9);
-        const lines = doc.splitTextToSize(String(text), width - 10);
-        const h = (lines.length * 4.5) + 12;
-        checkPageBreak(h + 5);
-        doc.setFillColor(...p.card); doc.setDrawColor(...p.line); doc.roundedRect(15, currentY, width, h, 2, 2, 'FD');
-        doc.setTextColor(...p.textMuted); doc.setFontSize(8); doc.setFont("Roboto", "bold"); doc.text(label.toUpperCase(), 20, currentY + 7);
-        doc.setTextColor(...p.textMain); doc.setFontSize(9); doc.setFont("Roboto", "normal"); doc.text(lines, 20, currentY + 13.5);
-        currentY += h + 4;
-    };
+      drawSectionTitle("Estadísticas y Contexto de Competición", redAtm, "Estadísticas del Torneo");
+      drawBentoKpiRow([
+        { l: 'Partidos Jugados', v: tMatches.length, color: royal },
+        { l: 'Minutos Totales', v: `${minsTot}'`, color: [2, 132, 199] },
+        { l: 'Goles Encajados', v: golesTot, color: redAtm },
+        { l: 'Media G.C. / Part.', v: mediaG },
+        { l: 'Nivel Rivales', v: `${informe.ctxNivel || '-'}/5` },
+        { l: 'Logística / Hotel', v: `${informe.ctxLogistica || '-'}/5` },
+        { l: 'Carga / Recup.', v: `${informe.ctxCarga || '-'}/5` },
+        { l: 'Instalaciones', v: `${informe.ctxInstalaciones || '-'}/5` }
+      ], 4, "Estadísticas del Torneo");
 
-    const printDots = (x, y, label, scoreStr, max = 4, isRightCol = false) => {
-        const score = parseInt(scoreStr) || 0;
-        doc.setTextColor(...p.textMain); doc.setFontSize(8); doc.setFont("Roboto", "bold");
-        let safeLabel = label; if(doc.getTextWidth(safeLabel) > 40) safeLabel = safeLabel.substring(0, 18) + '...';
-        doc.text(safeLabel, x, y);
-        let dX = isRightCol ? x + 40 : x + 50; 
-        for(let i=1; i<=max; i++) {
-           doc.setFillColor(i <= score ? p.accent[0] : 226, i <= score ? p.accent[1] : 232, i <= score ? p.accent[2] : 240);
-           doc.circle(dX, y - 1.2, 1.8, 'F'); dX += 6;
-        }
-        doc.setTextColor(...p.textMuted); doc.setFontSize(7); doc.text(`${score}/${max}`, dX + 2, y);
-    };
+      // Tabla Cebra visionOS de Partidos del Torneo
+      drawSectionTitle(`Cuadro de Partidos Disputados (${tMatches.length})`, navy, "Partidos del Torneo");
+      const drawTorneoHeader = (yTop) => {
+        doc.setFillColor(...navy);
+        doc.roundedRect(14, yTop, W - 28, 9.5, 2.5, 2.5, 'F');
+        doc.setTextColor(255, 255, 255);
+        doc.setFont("Roboto", "bold");
+        doc.setFontSize(7.5);
+        doc.text("FASE", 18, yTop + 6.2);
+        doc.text("PAÍS", 48, yTop + 6.2);
+        doc.text("CLUB RIVAL", 68, yTop + 6.2);
+        doc.text("RES.", 148, yTop + 6.2, { align: 'center' });
+        doc.text("G.E.", 170, yTop + 6.2, { align: 'center' });
+        doc.text("MIN.", 188, yTop + 6.2, { align: 'center' });
+        return yTop + 12.5;
+      };
 
-    const getValColor = (valStr) => {
-        if (!valStr) return p.card; const upper = valStr.toUpperCase();
-        if (upper === 'BAJA') return [220, 38, 38];   
-        if (upper === 'MEDIA') return [249, 115, 22]; 
-        if (upper === 'ALTA') return [234, 179, 8];   
-        if (upper === 'EXCEPCIONAL') return [16, 185, 129]; 
-        return p.accent; 
-    };
+      if (tMatches.length === 0) {
+        drawVisionTextCard("Partidos", "No se registraron encuentros individuales en este torneo.", navy, true);
+      } else {
+        ensureSpace(24, "Partidos del Torneo");
+        curY = drawTorneoHeader(curY);
+        tMatches.forEach((m, idx) => {
+          if (curY > H - 22) {
+            addInteriorPage("Partidos del Torneo (Continuación)");
+            curY = drawTorneoHeader(curY);
+          }
+          doc.setFillColor(idx % 2 === 0 ? 255 : 246, idx % 2 === 0 ? 255 : 249, idx % 2 === 0 ? 255 : 254);
+          doc.rect(14, curY - 3.5, W - 28, 9.5, 'F');
+          doc.setDrawColor(...borderSoft);
+          doc.setLineWidth(0.25);
+          doc.line(14, curY + 6, W - 14, curY + 6);
 
-    // Helper Dibujo Vectorial Medalla/Copa
-    const drawMedalIcon = (x, y, rank) => {
-        if (rank === 1) { // Copa Dorada
-            doc.setFillColor(250, 204, 21); // yellow-400
-            doc.triangle(x-3, y-4, x+3, y-4, x, y+2, 'F');
-            doc.rect(x-1.5, y+2, 3, 2, 'F');
-            doc.rect(x-2.5, y+4, 5, 1.5, 'F');
-            doc.setFillColor(253, 224, 71); // Detalles
-            doc.circle(x-3.5, y-2, 1.5, 'F'); doc.circle(x+3.5, y-2, 1.5, 'F');
-        } else { // Medalla (Plata o Bronce)
-            doc.setFillColor(220, 38, 38); doc.triangle(x-2, y-4, x, y-1, x, y-4, 'F'); // Cinta roja
-            doc.setFillColor(255, 255, 255); doc.triangle(x+2, y-4, x, y-1, x, y-4, 'F'); // Cinta blanca
-            doc.setFillColor(rank === 2 ? 148 : 180, rank === 2 ? 163 : 83, rank === 2 ? 184 : 9); // Color Metal
-            doc.circle(x, y+1, 3, 'F');
-            doc.setFillColor(255,255,255); doc.setFontSize(5); doc.text(String(rank), x, y+2, {align:'center'});
-        }
-    };
+          const countryClean = String(m.country || '').replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '').trim().substring(0, 3).toUpperCase() || 'ESP';
+          const resStr = `${m.goalsATM !== '-' && m.goalsATM !== undefined ? m.goalsATM : 0} - ${m.goalsRival !== '-' && m.goalsRival !== undefined ? m.goalsRival : 0}`;
+          const gRec = m.goalsConcededByGk !== '-' && m.goalsConcededByGk !== '' && m.goalsConcededByGk !== undefined ? m.goalsConcededByGk : (m.goalsRival !== '-' ? m.goalsRival : 0);
 
-    // ==========================================
-    // LÓGICA DE DIBUJO POR TIPO DE INFORME
-    // ==========================================
-    
-    if (informe.tipo === 'torneo') {
-        printHeader("Resumen del Torneo", iActivity);
-        
-        doc.setFillColor(...p.card); doc.setDrawColor(...p.line); doc.roundedRect(15, currentY, pageWidth - 30, 30, 2, 2, 'FD');
-        
-        doc.setTextColor(...p.blueDark); doc.setFontSize(16); doc.setFont("Roboto", "bolditalic");
-        doc.text(String(informe.titulo).toUpperCase() || 'TORNEO NO DEFINIDO', 20, currentY + 10);
-        doc.setTextColor(...p.textMuted); doc.setFontSize(9); doc.setFont("Roboto", "bold");
-        doc.text(`${informe.ubicacionTorneo || '-'} | Superficie: ${informe.superficieTorneo || '-'}`, 20, currentY + 16);
-        doc.setTextColor(...p.textMain); doc.text(`Categoría: ${gk.team}`, 20, currentY + 24);
-        
-        // MEDALLA DE POSICIÓN FINAL (Renderizada Vectorialmente)
-        let medalla = informe.posFinalTorneo?.toUpperCase() || '-'; let mColor = p.blueDark; let mRank = 0;
-        const posLower = (informe.posFinalTorneo || '').toLowerCase();
-        if (posLower.includes('campe')) { mColor = [234, 179, 8]; mRank = 1; medalla = 'CAMPEÓN'; } 
-        else if (posLower.includes('subcampe') || posLower.includes('segundo')) { mColor = [148, 163, 184]; mRank = 2; medalla = 'SUBCAMPEÓN'; } 
-        else if (posLower.includes('tercer')) { mColor = [180, 83, 9]; mRank = 3; medalla = '3º PUESTO'; } 
+          doc.setTextColor(...textMuted);
+          doc.setFont("Roboto", "bold");
+          doc.setFontSize(7.5);
+          doc.text(String(m.matchday || '-'), 18, curY + 2.2);
+          doc.text(countryClean, 48, curY + 2.2);
 
-        doc.setFillColor(...mColor); doc.roundedRect(125, currentY + 6, 55, 18, 2, 2, 'F');
-        doc.setTextColor(255,255,255); doc.setFontSize(7); doc.setFont("Roboto", "bold"); 
-        doc.text("POSICIÓN FINAL", 152.5, currentY + 12, {align: 'center'});
-        if(mRank > 0) drawMedalIcon(132, currentY + 17.5, mRank); // Dibujar Medalla
-        doc.setFontSize(11); doc.setFont("Roboto", "bolditalic"); 
-        doc.text(medalla, 152.5 + (mRank > 0 ? 3 : 0), currentY + 19, {align: 'center'});
-        currentY += 35;
+          doc.setTextColor(...textDark);
+          doc.text(doc.splitTextToSize(String(m.rival || 'RIVAL').toUpperCase(), 68)[0], 68, curY + 2.2);
+          doc.text(resStr, 148, curY + 2.2, { align: 'center' });
 
-        // SCOREBOARD ESTADÍSTICO GIGANTE
-        printHeader("Resumen Estadístico del Portero", iTarget);
-        let minsTotales = 0; let golesTotales = 0; let parTotales = informe.partidosTorneo?.length || 0;
-        if (informe.partidosTorneo) {
-            informe.partidosTorneo.forEach(m => {
-                minsTotales += parseInt(m.minutes) || 0; 
-                // Usar los goles marcados ESPECÍFICAMENTE al portero, si no está el dato, usa los del equipo.
-                golesTotales += parseInt(m.goalsConcededByGk !== '-' && m.goalsConcededByGk ? m.goalsConcededByGk : m.goalsRival) || 0;
-            });
-        }
-        const mediaGoles = parTotales > 0 ? (golesTotales / parTotales).toFixed(2) : '0.00';
+          doc.setTextColor(parseInt(gRec) === 0 ? 16 : 203, parseInt(gRec) === 0 ? 185 : 53, parseInt(gRec) === 0 ? 129 : 36);
+          doc.text(String(gRec), 170, curY + 2.2, { align: 'center' });
 
-        doc.setFillColor(...p.card); doc.setDrawColor(...p.line); doc.roundedRect(15, currentY, pageWidth - 30, 22, 2, 2, 'FD');
-        let sbX = 25;
-        const drawScoreItem = (val, lbl, w) => {
-            doc.setTextColor(...p.textMain); doc.setFontSize(22); doc.setFont("Roboto", "bolditalic"); doc.text(String(val), sbX + (w/2), currentY + 13, {align:'center'});
-            doc.setTextColor(...p.textMuted); doc.setFontSize(8); doc.setFont("Roboto", "bold"); doc.text(lbl, sbX + (w/2), currentY + 19, {align:'center'});
-            doc.setDrawColor(...p.line); if(w < 45) doc.line(sbX + w, currentY + 4, sbX + w, currentY + 18);
-            sbX += w;
-        };
-        drawScoreItem(parTotales, "PJ", 45); drawScoreItem(minsTotales, "MIN TOTALES", 45); drawScoreItem(golesTotales, "GOLES REC.", 45); drawScoreItem(mediaGoles, "MEDIA G.C.", 45);
-        currentY += 28;
+          doc.setTextColor(...textDark);
+          doc.text(`${m.minutes || 0}'`, 188, curY + 2.2, { align: 'center' });
+          curY += 9.5;
+        });
+        curY += 4;
+      }
 
-        // CONTEXTO (GRID)
-        const printTableLine = (x, y, w, label, val) => {
-            doc.setFillColor(...p.bg); doc.rect(x, y, w, 8, 'F'); doc.setDrawColor(...p.line); doc.line(x, y+8, x+w, y+8);
-            doc.setTextColor(...p.textMuted); doc.setFontSize(8); doc.setFont("Roboto", "bold"); doc.text(label, x+2, y+5.5);
-            doc.setTextColor(...p.textMain); doc.setFont("Roboto", "bolditalic"); doc.text(String(val||'-'), x+w-5, y+5.5, {align: 'right'});
-        };
+      drawSectionTitle("Estado Médico y Disponibilidad", royal, "Contexto Médico y Psicológico");
+      drawBentoKpiRow([
+        { l: 'Estado Médico Inicial', v: informe.medInicial || 'Óptimo', color: [16, 185, 129] },
+        { l: 'Incidencias en Torneo', v: informe.medIncidencias || 'Ninguna' }
+      ], 2, "Contexto Médico y Psicológico");
 
-        const col1w = 85; const col2x = 110;
-        printTableLine(15, currentY, col1w, "Nivel de Rivales", informe.ctxNivel); printTableLine(col2x, currentY, col1w, "Logística y Hotel", informe.ctxLogistica); currentY += 8;
-        printTableLine(15, currentY, col1w, "Tiempos de Recuperación", informe.ctxCarga); printTableLine(col2x, currentY, col1w, "Campos / Arbitraje", informe.ctxInstalaciones); currentY += 12;
+      drawSectionTitle("Perfil Psicológico y Actitudinal (1 a 5)", redAtm, "Evaluación Psicológica y Táctica");
+      drawDotsBentoGrid([
+        { l: 'Personalidad', k: 'valPersonalidad' },
+        { l: 'Gestión del Error', k: 'valError' },
+        { l: 'Capacidad de Mando', k: 'valMando' },
+        { l: 'Mentalidad Competitiva', k: 'valMentalidad' },
+        { l: 'Concentración', k: 'valConc' },
+        { l: 'Actitud tras Gol', k: 'valActitudGol' },
+        { l: 'Confianza', k: 'valConfianza' }
+      ], 5, "Evaluación Psicológica y Táctica");
 
-        // PARTIDOS
-        printHeader("Detalle de Partidos Disputados");
-        if (informe.partidosTorneo && informe.partidosTorneo.length > 0) {
-            doc.setFillColor(...p.blueDark); doc.roundedRect(15, currentY, pageWidth-30, 10, 1, 1, 'F');
-            doc.setTextColor(255,255,255); doc.setFontSize(8); doc.setFont("Roboto", "bold");
-            doc.text("FASE", 18, currentY + 6.5); 
-            doc.text("PAÍS", 45, currentY + 6.5);
-            doc.text("RIVAL", 60, currentY + 6.5);
-            doc.text("RES.", 140, currentY + 6.5);
-            doc.text("G. REC", 160, currentY + 6.5);
-            doc.text("MIN", 185, currentY + 6.5);
-            currentY += 10;
+      drawSectionTitle("Evolución Competitiva y Táctica (1 a 5)", royal, "Evaluación Psicológica y Táctica");
+      drawDotsBentoGrid([
+        { l: '1º vs Último Partido', k: 'valPrimerUltimo' },
+        { l: 'Rendimiento 1 vs 1', k: 'val1v1' },
+        { l: 'Adaptación al Ritmo', k: 'valRitmo' },
+        { l: 'Organización Def.', k: 'valOrg' },
+        { l: 'Adaptación Entorno', k: 'valEntorno' },
+        { l: 'Comunicación', k: 'valCom' }
+      ], 5, "Evaluación Psicológica y Táctica");
 
-            informe.partidosTorneo.forEach((m, idx) => {
-                checkPageBreak(12);
-                doc.setFillColor(idx % 2 === 0 ? p.card[0] : p.bg[0], idx % 2 === 0 ? p.card[1] : p.bg[1], idx % 2 === 0 ? p.card[2] : p.bg[2]);
-                doc.rect(15, currentY, pageWidth-30, 10, 'F'); doc.setDrawColor(...p.line); doc.line(15, currentY+10, pageWidth-15, currentY+10);
-                doc.setTextColor(...p.textMuted); doc.setFontSize(8); doc.setFont("Roboto", "bold"); 
-                
-                doc.text(m.matchday || '-', 18, currentY + 6.5);
-                
-                // Extraemos siglas del país sin el emoji para que jsPDF no de error de codificación
-                const countryCode = (m.country || '').replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '').trim().substring(0,3).toUpperCase() || '-';
-                doc.text(countryCode, 45, currentY + 6.5);
-                
-                doc.setTextColor(...p.textMain); 
-                doc.text(`${m.rival || '-'}`.toUpperCase(), 60, currentY + 6.5, {maxWidth: 70});
-                
-                // Resultado global del partido
-                const resText = `${m.goalsATM !== '-' ? m.goalsATM : 0} - ${m.goalsRival !== '-' ? m.goalsRival : 0}`;
-                doc.setTextColor(...p.textMuted);
-                doc.text(resText, 140, currentY + 6.5);
-                
-                // Goles encajados por este portero
-                const gRec = m.goalsConcededByGk !== '-' && m.goalsConcededByGk ? m.goalsConcededByGk : (m.goalsRival !== '-' ? m.goalsRival : 0);
-                doc.setTextColor(220,38,38); 
-                doc.text(String(gRec), 165, currentY + 6.5);
-                
-                doc.setTextColor(...p.textMuted); 
-                doc.text(String(m.minutes || '0'), 185, currentY + 6.5);
-                currentY += 10;
-            });
-            currentY += 5;
-        } else {
-            doc.setTextColor(...p.textMuted); doc.setFontSize(9); doc.text("No se añadieron partidos al informe.", 15, currentY + 5); currentY += 15;
-        }
-
-        printHeader("Contexto Médico del Portero");
-        doc.setFillColor(...p.card); doc.setDrawColor(...p.line); doc.roundedRect(15, currentY, pageWidth - 30, 20, 2, 2, 'FD');
-        doc.setTextColor(...p.textMuted); doc.setFontSize(8); doc.setFont("Roboto", "bold"); doc.text("ESTADO INICIAL:", 20, currentY + 7); doc.text("INCIDENCIAS EN TORNEO:", 110, currentY + 7);
-        doc.setTextColor(...p.textMain); doc.setFontSize(9); doc.setFont("Roboto", "normal"); doc.text(informe.medInicial || 'Óptimo', 20, currentY + 14); doc.text(informe.medIncidencias || 'Ninguna', 110, currentY + 14);
-        currentY += 25;
-
-        // PÁGINA 3 (Valoraciones y Observaciones Torneo)
-        doc.addPage(); doc.setFillColor(...p.bg); doc.rect(0, 0, pageWidth, pageHeight, 'F'); drawPageHeader(); currentY = 45;
-
-        printHeader("Perfil Psicológico y Actitudinal (1 a 5)", iGit);
-        const printDotsCol = (x, y, items, isRight) => {
-            let tempY = y; items.forEach(it => { printDots(x, tempY, it.l, informe[it.k], 5, isRight); tempY += 10; }); return tempY;
-        };
-        doc.setFillColor(...p.card); doc.setDrawColor(...p.line); doc.roundedRect(15, currentY, pageWidth - 30, 45, 2, 2, 'FD');
-        printDotsCol(20, currentY + 10, [{l:'Personalidad', k:'valPersonalidad'}, {l:'Capacidad Mando', k:'valMando'}, {l:'Concentración', k:'valConc'}, {l:'Confianza', k:'valConfianza'}], false);
-        printDotsCol(115, currentY + 10, [{l:'Gestión Error', k:'valError'}, {l:'Mentalidad Comp.', k:'valMentalidad'}, {l:'Actitud tras Gol', k:'valActitudGol'}], true);
-        currentY += 55;
-
-        printHeader("Evolución y Táctica (1 a 5)", iTarget);
-        doc.setFillColor(...p.card); doc.setDrawColor(...p.line); doc.roundedRect(15, currentY, pageWidth - 30, 35, 2, 2, 'FD');
-        printDotsCol(20, currentY + 10, [{l:'1º vs Último Part.', k:'valPrimerUltimo'}, {l:'Adapt. Ritmo', k:'valRitmo'}, {l:'Adapt. Entorno', k:'valEntorno'}], false);
-        printDotsCol(115, currentY + 10, [{l:'Rend. 1vs1', k:'val1v1'}, {l:'Organización', k:'valOrg'}, {l:'Comunicación', k:'valCom'}], true);
-        currentY += 45;
-
-        printHeader("Situaciones Específicas y Conclusión");
-        printText("Rendimiento en Penaltis", informe.obsPenaltis);
-        printText("Puntos Positivos", informe.obsPos);
-        printText("Áreas de Mejora", informe.obsImprovements);
-        printText("Acciones Decisivas", informe.obsDecisivas);
-
-        printHeader("Valoración Final del Torneo");
-        printBox(15, currentY, 60, 20, "EVALUACIÓN DEL CUERPO TÉCNICO", informe.valoracionGeneral, getValColor(informe.valoracionGeneral));
+      drawSectionTitle("Conclusiones del Cuerpo Técnico", navy, "Conclusiones del Torneo");
+      drawVisionTextCard("Puntos Positivos Destacables", informe.obsPos, [16, 185, 129], false, "Conclusiones del Torneo");
+      drawVisionTextCard("Áreas Prioritarias de Mejora", informe.obsImprovements, redAtm, false, "Conclusiones del Torneo");
+      drawVisionTextCard("Acciones Decisivas", informe.obsDecisivas, royal, false, "Conclusiones del Torneo");
+      drawVisionTextCard("Rendimiento en Tandas de Penaltis", informe.obsPenaltis, navy, false, "Conclusiones del Torneo");
+      drawVerdictBanner("EVALUACIÓN GLOBAL DEL TORNEO", informe.valoracionGeneral || 'ALTA', "Conclusiones del Torneo");
     }
 
-    else if (informe.tipo === 'partido') {
-        printHeader("Contexto del Encuentro", iActivity);
-        doc.setFillColor(...p.blueDark); doc.roundedRect(15, currentY, 180, 22, 3, 3, 'F');
-        doc.setTextColor(255,255,255); doc.setFontSize(18); doc.setFont("Roboto", "bolditalic"); doc.text(`VS ${informe.rival ? informe.rival.toUpperCase() : 'DESCONOCIDO'}`, 22, currentY + 14);
-        doc.setFontSize(10); doc.setTextColor(148,163,184); doc.text(`${informe.partidoCompeticion || 'Competición'} | Jornada ${informe.partidoJornada || '-'}`, 22, currentY + 19);
-        doc.setFillColor(220,38,38); doc.roundedRect(155, currentY + 4, 30, 14, 2, 2, 'F');
-        doc.setTextColor(255,255,255); doc.setFontSize(14); doc.setFont("Roboto", "bold"); doc.text(informe.partidoResultado || '- : -', 170, currentY + 13.5, {align:'center'}); currentY += 28;
-        printBox(15, currentY, 55, 18, "ESTADO", informe.partidoTitular || 'Titular'); printBox(75, currentY, 55, 18, "MINUTOS", informe.partidoMinutos || '-'); printBox(135, currentY, 60, 18, "NOTA GLOBAL", `${informe.nota || '-'}/10`, p.accent); currentY += 25;
-        
-        printHeader("Registro Rápido Estadístico"); 
-        const stats = [{l:'Paradas',v:informe.statParadas},{l:'Salidas',v:informe.statSalidas},{l:'Centros',v:informe.statCentros},{l:'Pases',v:informe.statPases},{l:'1 vs 1',v:informe.stat1v1},{l:'A.B.P.',v:informe.statABP},{l:'Errores',v:informe.statErrores},{l:'Goles Rec.',v:informe.statGoles}]; 
-        let sX = 15; stats.forEach((s, i) => { printBox(sX, currentY, 40, 16, s.l, s.v || '0'); sX += 45; if ((i + 1) % 4 === 0) { sX = 15; currentY += 20; }});
-        
-        printHeader("Evaluación por Áreas"); 
-        let vX = 15; ['Tecnico', 'Tactico', 'Fisico', 'Mental'].forEach(a => { printBox(vX, currentY, 40, 16, a.toUpperCase(), `${informe[`val${a}Partido`] || '-'}/5`); vX += 45; }); currentY += 25;
-        
-        const buildFieldText = (val, obs) => {
-            let res = '';
-            if (val) res += `[ ${val.toUpperCase()} ]\n`;
-            if (obs) res += obs;
-            return res.trim();
-        };
-
-        printHeader("Análisis Técnico y Táctico", iTarget); 
-        printText("Paradas Relevantes", buildFieldText(informe.valParadas, informe.obsParadas)); 
-        printText("Goles Recibidos", buildFieldText(informe.valGoles !== '' ? `${informe.valGoles} GOLES` : '', informe.obsGoles)); 
-        printText("Juego Aéreo", buildFieldText(informe.valAereo, informe.obsAereo)); 
-        printText("Juego con los Pies", buildFieldText(informe.valPies, informe.obsPies)); 
-        printText("Fuera del Área", buildFieldText(informe.valFueraArea, informe.obsFueraArea)); 
-        printText("1 VS 1", buildFieldText(informe.val1v1, informe.obs1v1)); 
-        printText("A.B.P.", buildFieldText(informe.valABP, informe.obsABP)); 
-        printText("Comunicación / Org.", buildFieldText(informe.valComunicacion, informe.obsComunicacion)); 
-        printText("Aspecto Mental", buildFieldText(informe.valMental, informe.obsMental));
-        
-        printHeader("Información Adicional", iGit); 
-        let cronoStr = '';
-        if (informe.partidoCronologiaList && informe.partidoCronologiaList.length > 0) {
-            cronoStr = informe.partidoCronologiaList.map(c => `[${c.minuto}] - ${c.accion}`).join('\n');
-        }
-        printText("Cronología", cronoStr); 
-        printText("Fortalezas", informe.planFortalezas); 
-        printText("Debilidades a corregir", informe.planDebilidades);
-        printText("Objetivos semanales", informe.planObjetivos);
-    }
-    
-    else if (informe.tipo === 'objetivos') {
-        printHeader("Objetivos Definidos", iTarget); printText("Principal (Corto Plazo)", informe.objetivo1); printText("Secundario (Medio Plazo)", informe.objetivo2); printText("Físico / Mental", informe.objetivo3); currentY += 5;
-        printHeader("Evaluación de Competencias", iActivity); const accionesMap = { objDefBlocajeFrontal: 'Blocaje Frontales Medio y Raso', objDefBlocajeLatRaso: 'Blocaje lateral raso', objDefBlocajeLatMed: 'Blocaje lateral media altura', objDefDesvioRaso: 'Desvío raso', objDefDesvioMed: 'Desvío a Media Altura', objDefReduccion: 'Reducción de espacios y Posición Cruz', objDefApertura: 'Apertura', objDefReincorp: 'Reincorporaciones', objDefBlocajeAereo: 'Blocaje Aéreo', objDefDespeje: 'Despeje de Puños', objOfPaseManoRaso: 'Pase mano raso', objOfPaseManoAlto: 'Pase mano alto', objOfPaseManoPicado: 'Pase mano picado', objOfPerfilamiento: 'Perfilamiento y Controles', objOfPaseRasoPie: 'Pase Raso con el Pie', objOfPaseAltoPie: 'Pase alto con el Pie', objOfVoleas: 'Voleas' }; const evalActions = Object.keys(accionesMap).filter(key => informe[key] && informe[key] !== '').map(key => ({ label: accionesMap[key], score: parseInt(informe[key]) }));
-        evalActions.forEach(action => { checkPageBreak(18); doc.setFillColor(...p.card); doc.setDrawColor(...p.line); doc.roundedRect(15, currentY, pageWidth - 30, 14, 2, 2, 'FD'); doc.setTextColor(...p.textMain); doc.setFontSize(10); doc.setFont("Roboto", "bold"); doc.text(action.label, 20, currentY + 9); let pillBg = [16, 185, 129], pillText = [255,255,255], pillLabel = "COMP. INCONSCIENTE"; if (action.score <= 2) { pillBg = [220, 38, 38]; pillLabel = "INC. INCONSCIENTE"; } else if (action.score === 3) { pillBg = [249, 115, 22]; pillLabel = "INC. CONSCIENTE"; } else if (action.score === 4) { pillBg = [251, 191, 36]; pillText = [15,23,42]; pillLabel = "COMP. CONSCIENTE"; } doc.setFillColor(...pillBg); doc.roundedRect(115, currentY + 3, 48, 8, 2, 2, 'F'); doc.setTextColor(...pillText); doc.setFontSize(7); doc.text(pillLabel, 139, currentY + 8.5, { align: 'center' }); doc.setTextColor(...p.textMuted); doc.setFontSize(8); doc.text("NOTA:", 170, currentY + 9); doc.setTextColor(...p.textMain); doc.setFontSize(12); doc.text(String(action.score), 184, currentY + 9.5); currentY += 16; });
-        currentY += 5; printHeader("Observaciones Generales"); printText("Conclusiones y Próximos Pasos", informe.objObservacionFinal);
-    }
-    
-    else if (informe.tipo === 'flash') {
-        printHeader("Perfil Inicial"); printBox(15, currentY, 40, 20, "TIPO", informe.flashTipo || '-'); printBox(58, currentY, 40, 20, "ALTURA", informe.flashAltura || '-'); printBox(101, currentY, 40, 20, "NIVEL ACTUAL", informe.flashNivel || '-'); printBox(144, currentY, 51, 20, "POTENCIAL", informe.flashPotencial || '-'); currentY += 25;
-        printHeader("Análisis Psicológico"); printBox(15, currentY, 40, 20, "PERSONALIDAD", informe.flashPersonalidad || '-'); printBox(58, currentY, 40, 20, "COMUNICACIÓN", informe.flashComunicacionTipo || '-'); printBox(101, currentY, 40, 20, "CONCENTRACIÓN", `${informe.flashConcentracionNota || '-'}/5`); printBox(144, currentY, 51, 20, "RESILIENCIA AL ERROR", `${informe.flashResilienciaNota || '-'}/5`); currentY += 25;
-        printHeader("Valoraciones Técnico-Tácticas"); printText("Fase Ofensiva", informe.flashObsOf); printText("Fase Defensiva", informe.flashObsDef); currentY += 5; printHeader("Veredicto de Scouting");
-        if (informe.flashEstado) { const isNoCont = informe.flashEstado === 'NO CONTINÚA'; const isSegui = informe.flashEstado === 'SEGUIMIENTO'; doc.setFillColor(isNoCont ? 220 : (isSegui ? 249 : 16), isNoCont ? 38 : (isSegui ? 115 : 185), isNoCont ? 38 : (isSegui ? 22 : 129)); doc.roundedRect(15, currentY, pageWidth - 30, 15, 2, 2, 'F'); doc.setTextColor(255, 255, 255); doc.setFontSize(14); doc.setFont("Roboto", "bolditalic"); doc.text(String(informe.flashEstado).toUpperCase(), pageWidth / 2, currentY + 10, { align: 'center' }); currentY += 20; }
-        printText("Justificación Técnica", informe.flashJustificacion); if (informe.flashPropuesta) printText("Propuesta", informe.flashPropuesta);
-    }
-    
+    // 3. EVALUACIÓN SEMESTRAL VISION OS
     else if (informe.tipo === 'semestral') {
-        printHeader("Datos de Competición"); let bX = 15; [ {l:'Jornada', v:informe.jornadaActual}, {l:'Convocatorias', v:informe.convocatorias}, {l:'Titularidades', v:informe.titular}, {l:'Goles Encajados', v:informe.golesEncajados}].forEach((d,i) => { printBox(bX, currentY, 40, 16, d.l, d.v); bX += 45; }); currentY += 20; bX = 15;
-        [ {l:'Min. Pos 1', v:informe.minPos1}, {l:'Min. Pos 2', v:informe.minPos2}, {l:'Torneos Conv.', v:informe.torneosConvocado}, {l:'Torneos Jugados', v:informe.torneosAsistidos}].forEach((d,i) => { printBox(bX, currentY, 40, 16, d.l, d.v); bX += 45; }); currentY += 25;
-        const printDotsGrid = (items, maxP) => { doc.setFillColor(...p.card); doc.setDrawColor(...p.line); const gridH = Math.ceil(items.length / 2) * 10 + 10; checkPageBreak(gridH + 10); doc.roundedRect(15, currentY, 180, gridH, 2, 2, 'FD'); let dY = currentY + 10; items.forEach((it, idx) => { const isRight = idx % 2 !== 0; printDots(isRight ? 110 : 20, dY, it.l, informe[it.k], maxP, isRight); if (isRight) dY += 10; }); currentY += gridH + 8; };
-        printHeader("Valoración Deportiva (Cualidades Generales)", iActivity); printDotsGrid([ {l: 'Rep. Téc. Defensivo', k: 'repTecDefensivo'}, {l: 'Rep. Téc. Ofensivo', k: 'repTecOfensivo'}, {l: 'Adecuación Recursos', k: 'adecuacionRecursos'}, {l: 'Nivel Competitivo', k: 'nivelCompetitivo'}, {l: 'Constancia Rend.', k: 'constanciaRendimiento'}, {l: 'Comprensión Juego', k: 'comprensionJuego'}, {l: 'Implicación Entrenos', k: 'implicacionEntrenamientos'}, {l: 'Liderazgo Grupo', k: 'liderazgoGrupo'}, {l: 'Destreza General', k: 'destrezaGeneral'}, {l: 'Conciencia Obj.', k: 'concienciaObjetivos'}, {l: 'Motivación Indiv.', k: 'motivacionIndividual'}, {l: 'Comp. Actitudinal', k: 'comportamientoActitudinal'} ], 4);
-        printHeader("Cualidades Puesto Específico", iTarget); printDotsGrid([ {l: 'Posición Básica', k: 'posicionBasica'}, {l: 'Blocaje', k: 'blocaje'}, {l: 'Colocación', k: 'colocacion'}, {l: 'Desplazamientos', k: 'desplazamientosCaidas'}, {l: 'Dominio Área', k: 'dominioArea'}, {l: 'Reinicio Juego', k: 'reinicioJuego'}, {l: 'Uno contra uno', k: 'unoContraUno'}, {l: 'Velocidad Espec.', k: 'velocidadEspecifica'}, {l: 'Agilidad', k: 'agilidad'} ], 4);
-        printHeader("Fases de Juego y Actitud (1 a 5)", iGit); printDotsGrid([ {l: 'Ataque', k: 'ataque'}, {l: 'Defensa', k: 'defensa'}, {l: 'Transición Ofensiva', k: 'transOf'}, {l: 'Transición Defensiva', k: 'transDef'}, {l: 'Sociabilidad', k: 'sociabilidad'}, {l: 'Constancia Actitud', k: 'constanciaAct'}, {l: 'Disciplina', k: 'disciplina'}, {l: 'Actitud', k: 'actitud'}, {l: 'Compromiso', k: 'compromiso'}, {l: 'Evolución', k: 'evolucion'} ], 5);
-        printHeader("Desarrollo y Observaciones"); printText("Paradas y Juego Ofensivo", informe.obsTecnicoTacticas || informe.obsParadas); printText("Goles Encajados y Fase Defensiva", informe.obsActitudinales || informe.obsGoles); printText("Análisis Extendido", informe.obsMental || informe.extendedAnalysis);
-        printHeader("Control Académico"); checkPageBreak(30); let aX = 15; ['1', '2', '3'].forEach(ev => { doc.setFillColor(...p.card); doc.setDrawColor(...p.line); doc.roundedRect(aX, currentY, 55, 25, 2, 2, 'FD'); doc.setTextColor(...p.textMain); doc.setFontSize(9); doc.setFont("Roboto", "bold"); doc.text(`${ev}ª EVALUACIÓN`, aX + 5, currentY + 6); doc.setFontSize(8); doc.setTextColor(...p.textMuted); doc.text(`Media: ${informe[`eval${ev}Media`] || '-'}`, aX + 5, currentY + 12); doc.text(`Asignaturas: ${informe[`eval${ev}Asig`] || '-'}`, aX + 5, currentY + 17); doc.text(`Suspensos: ${informe[`eval${ev}Susp`] || '-'}`, aX + 5, currentY + 22); aX += 62; }); currentY += 35;
-        printHeader("Valoración Final"); printBox(15, currentY, 60, 20, "NOTA GLOBAL SEMESTRE", informe.valoracionGeneral || 'MEDIA', getValColor(informe.valoracionGeneral));
+      addInteriorPage("Datos de Competición y Cualidades");
+      drawGkIdentityBanner("FORMA ACTUAL", formVal, `Conv: ${informe.convocatorias || st.callUps}/${st.teamMatches}`);
+
+      drawSectionTitle("Participación y Datos de Competición", redAtm, "Datos de Competición");
+      drawBentoKpiRow([
+        { l: 'Jornada Actual', v: informe.jornadaActual || st.teamMatches || '-' },
+        { l: 'Convocatorias', v: informe.convocatorias || st.callUps || 0, color: royal },
+        { l: 'Titularidades', v: informe.titular || st.starts || 0, color: [16, 185, 129] },
+        { l: 'Goles Encajados', v: informe.golesEncajados || st.goalsConceded || 0, color: redAtm },
+        { l: 'Minutos Pos. 1 (GK)', v: informe.minPos1 || `${st.minutes}'` },
+        { l: 'Minutos Pos. 2', v: informe.minPos2 || '0' },
+        { l: 'Torneos Convocado', v: informe.torneosConvocado || '0' },
+        { l: 'Torneos Disputados', v: informe.torneosAsistidos || '0' }
+      ], 4, "Datos de Competición");
+
+      drawSectionTitle("Valoración Deportiva · Cualidades Generales (1 a 4)", navy, "Cualidades Generales");
+      drawDotsBentoGrid([
+        { l: 'Rep. Téc. Defensivo', k: 'repTecDefensivo' },
+        { l: 'Implicación Entrenos', k: 'implicacionEntrenamientos' },
+        { l: 'Rep. Téc. Ofensivo', k: 'repTecOfensivo' },
+        { l: 'Liderazgo de Grupo', k: 'liderazgoGrupo' },
+        { l: 'Adecuación Recursos', k: 'adecuacionRecursos' },
+        { l: 'Destreza General', k: 'destrezaGeneral' },
+        { l: 'Nivel Competitivo', k: 'nivelCompetitivo' },
+        { l: 'Conciencia Objetivos', k: 'concienciaObjetivos' },
+        { l: 'Constancia Rend.', k: 'constanciaRendimiento' },
+        { l: 'Motivación Indiv.', k: 'motivacionIndividual' },
+        { l: 'Comprensión Juego', k: 'comprensionJuego' },
+        { l: 'Comp. Actitudinal', k: 'comportamientoActitudinal' }
+      ], 4, "Cualidades Generales");
+
+      drawSectionTitle("Cualidades del Puesto Específico (1 a 4)", royal, "Puesto Específico y Actitud");
+      drawDotsBentoGrid([
+        { l: 'Posición Básica', k: 'posicionBasica' },
+        { l: 'Reinicio del Juego', k: 'reinicioJuego' },
+        { l: 'Blocaje', k: 'blocaje' },
+        { l: 'Uno contra Uno', k: 'unoContraUno' },
+        { l: 'Colocación', k: 'colocacion' },
+        { l: 'Velocidad Específica', k: 'velocidadEspecifica' },
+        { l: 'Desplazamientos', k: 'desplazamientosCaidas' },
+        { l: 'Agilidad', k: 'agilidad' },
+        { l: 'Dominio del Área', k: 'dominioArea' }
+      ], 4, "Puesto Específico y Actitud");
+
+      drawSectionTitle("Fases del Juego y Perfil Actitudinal (1 a 5)", redAtm, "Fases de Juego y Observaciones");
+      drawDotsBentoGrid([
+        { l: 'Fase de Ataque', k: 'ataque' },
+        { l: 'Sociabilidad', k: 'sociabilidad' },
+        { l: 'Fase de Defensa', k: 'defensa' },
+        { l: 'Constancia Actitud', k: 'constanciaAct' },
+        { l: 'Transición Ofensiva', k: 'transOf' },
+        { l: 'Disciplina', k: 'disciplina' },
+        { l: 'Transición Defensiva', k: 'transDef' },
+        { l: 'Actitud General', k: 'actitud' },
+        { l: 'Compromiso Club', k: 'compromiso' },
+        { l: 'Evolución Semestral', k: 'evolucion' }
+      ], 5, "Fases de Juego y Observaciones");
+
+      drawSectionTitle("Observaciones Técnicas y Seguimiento Académico", navy, "Observaciones y Control Académico");
+      drawVisionTextCard("Valoración Técnico-Táctica", informe.obsTecnicoTacticas || informe.obsParadas, royal, true, "Observaciones y Control Académico");
+      drawVisionTextCard("Valoración Actitudinal y Competitiva", informe.obsActitudinales || informe.obsGoles, navy, false, "Observaciones y Control Académico");
+
+      // 3 Tarjetas Bento de Control Académico
+      ensureSpace(30, "Control Académico");
+      ['1', '2', '3'].forEach((ev, idx) => {
+        const ax = 14 + idx * 61.3;
+        doc.setFillColor(255, 255, 255);
+        doc.setDrawColor(...borderSoft);
+        doc.roundedRect(ax, curY, 57.3, 24, 3.5, 3.5, 'FD');
+
+        doc.setFillColor(...navy);
+        doc.roundedRect(ax, curY, 57.3, 7, 2.5, 2.5, 'F');
+        doc.setTextColor(255, 255, 255);
+        doc.setFont("Roboto", "bold");
+        doc.setFontSize(7.5);
+        doc.text(`${ev}ª EVALUACIÓN ACADÉMICA`, ax + 28.6, curY + 4.8, { align: 'center' });
+
+        doc.setTextColor(...textDark);
+        doc.setFontSize(8);
+        doc.text(`Nota Media: ${informe[`eval${ev}Media`] || '-'}`, ax + 4.5, curY + 13);
+        doc.setTextColor(...textMuted);
+        doc.setFont("Roboto", "normal");
+        doc.setFontSize(7.5);
+        doc.text(`Asignaturas: ${informe[`eval${ev}Asig`] || '-'}  ·  Susp.: ${informe[`eval${ev}Susp`] || '0'}`, ax + 4.5, curY + 19.5);
+      });
+      curY += 29;
+
+      drawVerdictBanner("NOTA GLOBAL DEL SEMESTRE", informe.valoracionGeneral || 'ALTA', "Calificación Semestral");
     }
 
-    doc.save(`INFORME_${informe.tipo.toUpperCase()}_${gk.name.replace(/\s+/g, '_').toUpperCase()}_${informe.fecha}.pdf`);
-    showNotification("PDF Exportado con Éxito", "success");
+    // 4. PLANIFICACIÓN Y MATRIZ DE OBJETIVOS VISION OS
+    else if (informe.tipo === 'objetivos') {
+      addInteriorPage("Matriz de Competencias y Objetivos");
+      drawGkIdentityBanner("FORMA ACTUAL", formVal, gk?.team || 'Academia');
+
+      if (informe.objetivo1 || informe.objetivo2 || informe.objetivo3) {
+        drawSectionTitle("Objetivos Individuales Prioritarios", redAtm, "Objetivos Definidos");
+        drawVisionTextCard("Objetivo Principal (Corto Plazo)", informe.objetivo1, redAtm, false, "Objetivos Definidos");
+        drawVisionTextCard("Objetivo Secundario (Medio Plazo)", informe.objetivo2, royal, false, "Objetivos Definidos");
+        drawVisionTextCard("Objetivo Físico / Mental", informe.objetivo3, [16, 185, 129], false, "Objetivos Definidos");
+      }
+
+      const renderCompetencyList = (sectionLabel, mapObj, accentCol) => {
+        const rows = Object.keys(mapObj)
+          .filter(k => informe[k] && String(informe[k]).trim() !== '')
+          .map(k => ({ label: mapObj[k], score: parseInt(informe[k]) || 0 }));
+        if (rows.length === 0) return;
+
+        drawSectionTitle(sectionLabel, accentCol, sectionLabel);
+        rows.forEach((r) => {
+          ensureSpace(13.5, sectionLabel);
+          doc.setFillColor(255, 255, 255);
+          doc.setDrawColor(...borderSoft);
+          doc.setLineWidth(0.35);
+          doc.roundedRect(14, curY, W - 28, 11.5, 3, 3, 'FD');
+
+          let pillBg = [16, 185, 129], pillTxt = [255, 255, 255], pillLbl = 'COMP. INCONSCIENTE';
+          if (r.score <= 2) { pillBg = redAtm; pillLbl = 'INC. INCONSCIENTE'; }
+          else if (r.score === 3) { pillBg = [249, 115, 22]; pillLbl = 'INC. CONSCIENTE'; }
+          else if (r.score === 4) { pillBg = [251, 191, 36]; pillTxt = [24, 34, 75]; pillLbl = 'COMP. CONSCIENTE'; }
+
+          doc.setFillColor(...pillBg);
+          doc.roundedRect(14, curY, 3, 11.5, 1.5, 1.5, 'F');
+
+          doc.setTextColor(...textDark);
+          doc.setFont("Roboto", "bold");
+          doc.setFontSize(8.5);
+          doc.text(r.label, 20, curY + 7.2);
+
+          // Píldora Estado de Aprendizaje
+          doc.setFillColor(...pillBg);
+          doc.roundedRect(120, curY + 2.2, 46, 7, 2, 2, 'F');
+          doc.setTextColor(...pillTxt);
+          doc.setFontSize(6.5);
+          doc.text(pillLbl, 143, curY + 6.8, { align: 'center' });
+
+          // Nota X/5 derecha
+          doc.setTextColor(...navy);
+          doc.setFont("Roboto", "bolditalic");
+          doc.setFontSize(10.5);
+          doc.text(`${r.score}/5`, 191, curY + 7.5, { align: 'right' });
+
+          curY += 13;
+        });
+        curY += 2.5;
+      };
+
+      renderCompetencyList("Bloque Defensivo · Acciones Técnicas", {
+        objDefBlocajeFrontal: 'Blocaje Frontal Medio y Raso',
+        objDefBlocajeLatRaso: 'Blocaje Lateral Raso',
+        objDefBlocajeLatMed: 'Blocaje Lateral Media Altura',
+        objDefDesvioRaso: 'Desvío Raso',
+        objDefDesvioMed: 'Desvío a Media Altura',
+        objDefReduccion: 'Reducción de Espacios y Cruz',
+        objDefApertura: 'Apertura Corporal',
+        objDefReincorp: 'Reincorporaciones',
+        objDefBlocajeAereo: 'Blocaje Aéreo',
+        objDefDespeje: 'Despeje de Puños'
+      }, navy);
+
+      renderCompetencyList("Bloque Ofensivo · Distribución y Pie", {
+        objOfPaseManoRaso: 'Pase de Mano Raso',
+        objOfPaseManoAlto: 'Pase de Mano Alto',
+        objOfPaseManoPicado: 'Pase de Mano Picado',
+        objOfPerfilamiento: 'Perfilamiento y Controles',
+        objOfPaseRasoPie: 'Pase Raso con el Pie',
+        objOfPaseAltoPie: 'Pase Alto con el Pie',
+        objOfVoleas: 'Golpeo en Volea'
+      }, royal);
+
+      drawSectionTitle("Conclusiones y Próximos Pasos en Campo", redAtm, "Observación Final");
+      drawVisionTextCard("Observación Final del Entrenador", informe.objObservacionFinal, navy, true, "Observación Final");
+    }
+
+    // 5. INFORME FLASH SCOUTING VISION OS
+    else if (informe.tipo === 'flash') {
+      addInteriorPage("Evaluación de Captación y Scouting Flash");
+      drawGkIdentityBanner("POTENCIAL", String(informe.flashPotencial || '-').toUpperCase().substring(0, 7), informe.flashNivel || 'Captación');
+
+      drawSectionTitle("Perfil Inicial y Proyección Deportiva", redAtm, "Perfil de Scouting");
+      drawBentoKpiRow([
+        { l: 'Tipología Portero', v: informe.flashTipo || '-', color: navy },
+        { l: 'Altura / Enverg.', v: informe.flashAltura || gk?.height || '-' },
+        { l: 'Nivel Actual', v: informe.flashNivel || '-', color: royal },
+        { l: 'Potencial Estimado', v: informe.flashPotencial || '-', color: [16, 185, 129] }
+      ], 4, "Perfil de Scouting");
+
+      drawSectionTitle("Análisis Psicológico y Competitivo", royal, "Análisis Psicológico");
+      drawBentoKpiRow([
+        { l: 'Personalidad', v: informe.flashPersonalidad || '-' },
+        { l: 'Comunicación', v: informe.flashComunicacionTipo || '-' },
+        { l: 'Concentración', v: `${informe.flashConcentracionNota || '-'}/5`, color: royal },
+        { l: 'Resiliencia Error', v: `${informe.flashResilienciaNota || '-'}/5`, color: [16, 185, 129] }
+      ], 4, "Análisis Psicológico");
+
+      drawSectionTitle("Observaciones Técnico-Tácticas en Juego", navy, "Valoración en Campo");
+      drawVisionTextCard("Fase Ofensiva y Juego con el Pie", informe.flashObsOf, [16, 185, 129], true, "Valoración en Campo");
+      drawVisionTextCard("Fase Defensiva y Dominio de Portería", informe.flashObsDef, royal, true, "Valoración en Campo");
+
+      drawSectionTitle("Veredicto Oficial de Scouting", redAtm, "Veredicto de Scouting");
+      drawVerdictBanner("DECISIÓN DE CAPTACIÓN", informe.flashEstado || 'EN SEGUIMIENTO', "Veredicto de Scouting");
+      drawVisionTextCard("Justificación Técnica", informe.flashJustificacion, navy, true, "Veredicto de Scouting");
+      drawVisionTextCard("Propuesta de Incorporación / Seguimiento", informe.flashPropuesta, redAtm, false, "Veredicto de Scouting");
+    }
+
+    const safeName = (gk?.name || 'PORTERO').replace(/\s+/g, '_').toUpperCase();
+    doc.save(`INFORME_${(informe.tipo || 'TECNICO').toUpperCase()}_${safeName}_${informe.fecha || 'ATM'}.pdf`);
+    if (showNotification) showNotification("Informe PDF visionOS exportado con éxito", "success");
 
   } catch (error) {
-    console.error("Error PDF Historial:", error);
-    showNotification("Error generando PDF", "error");
+    console.error("Error exportando PDF visionOS:", error);
+    if (showNotification) showNotification("Error generando el informe PDF", "error");
   }
 };
 
