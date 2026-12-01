@@ -353,44 +353,247 @@ const loadCustomFonts = async (doc) => {
   }
 };
 
-// Cargador de fotos con FADE OUT en el fondo (Recrea la UI)
+// Trazado universal de rectángulos redondeados en Canvas (compatible con iPad, Android y PC)
+const traceRoundedRect = (ctx, x, y, w, h, r) => {
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
+};
+
+// Miniatura redondeada para cabeceras interiores (sin picos blancos en las esquinas)
 const loadGkPhotoBase64 = async (url, fallbackName, darkMode) => {
   return new Promise((resolve) => {
     const img = new Image();
-    img.crossOrigin = "Anonymous";
+    if (!String(url || '').startsWith('data:')) img.crossOrigin = "Anonymous";
     img.onload = () => {
       const canvas = document.createElement('canvas');
-      const width = 400; const height = 480; // Proporción retrato 4:5
+      const width = 400; const height = 480;
       canvas.width = width; canvas.height = height;
       const ctx = canvas.getContext('2d');
-      
-      // Recorte ajustado (equivalente a object-position: center 15%)
+
+      ctx.save();
+      traceRoundedRect(ctx, 0, 0, width, height, 48);
+      ctx.clip();
+
       const imgRatio = img.width / img.height;
       const targetRatio = width / height;
       let sx = 0, sy = 0, sWidth = img.width, sHeight = img.height;
-      
+
       if (imgRatio > targetRatio) {
         sWidth = img.height * targetRatio; sx = (img.width - sWidth) / 2;
       } else {
-        sHeight = img.width / targetRatio; sy = (img.height - sHeight) * 0.15; 
+        sHeight = img.width / targetRatio; sy = Math.max(0, (img.height - sHeight) * 0.14);
       }
-      
+
       ctx.drawImage(img, sx, sy, sWidth, sHeight, 0, 0, width, height);
-      
-      // Aplicar máscara de fundido suave (Mask linear gradient desde el 40%)
-      const gradient = ctx.createLinearGradient(0, height * 0.4, 0, height);
+
+      const gradient = ctx.createLinearGradient(0, height * 0.52, 0, height);
       gradient.addColorStop(0, 'rgba(0,0,0,1)');
       gradient.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.globalCompositeOperation = 'destination-in';
       ctx.fillStyle = gradient;
       ctx.fillRect(0, 0, width, height);
-      
+      ctx.restore();
+
       resolve(canvas.toDataURL('image/png'));
     };
     img.onerror = () => resolve(null);
-    const bgColor = darkMode ? '0f172a' : 'f8fafc';
-    img.src = url || `https://api.dicebear.com/7.x/initials/png?seed=${fallbackName}&backgroundColor=${bgColor}`;
+    const bgColor = darkMode ? '1e293b' : '272E61';
+    img.src = url || `https://api.dicebear.com/7.x/initials/png?seed=${encodeURIComponent(fallbackName || 'GK')}&backgroundColor=${bgColor}`;
   });
+};
+
+// Retrato Editorial de Portada con Esquinas Redondeadas Perfectas + Píldora Flotante visionOS
+const generateCoverPortraitCardB64 = async (url, fallbackName, badgeLabel = 'FORMA', badgeValue = '5.0/10', widthMm = 140, heightMm = 146) => {
+  const loadSafeImg = (src) => new Promise((res) => {
+    if (!src) return res(null);
+    const im = new Image();
+    if (!String(src).startsWith('data:')) im.crossOrigin = 'Anonymous';
+    im.onload = () => {
+      try {
+        const t = document.createElement('canvas');
+        t.width = 1; t.height = 1;
+        t.getContext('2d').drawImage(im, 0, 0, 1, 1);
+        t.toDataURL('image/png');
+        res(im);
+      } catch (e) { res(null); }
+    };
+    im.onerror = () => res(null);
+    im.src = src;
+  });
+
+  const playerImg = await loadSafeImg(
+    url || `https://api.dicebear.com/7.x/initials/png?seed=${encodeURIComponent(fallbackName || 'GK')}&backgroundColor=272E61`
+  );
+
+  const scale = 6; // Alta definición (6px por mm)
+  const W = Math.round(widthMm * scale);
+  const H = Math.round(heightMm * scale);
+  const R = Math.round(10 * scale); // Curva squircle visionOS de 10mm
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const fontStack = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+
+  // 1. Recorte maestro redondeado (elimina al 100% cualquier esquina cuadrada)
+  ctx.save();
+  traceRoundedRect(ctx, 3, 3, W - 6, H - 6, R);
+  ctx.clip();
+
+  // Fondo estudio azul corporativo para fotos sin fondo
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+  bgGrad.addColorStop(0, '#2E4996');
+  bgGrad.addColorStop(0.55, '#223572');
+  bgGrad.addColorStop(1, '#1A234E');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Fotografía del portero encuadrada
+  if (playerImg && playerImg.width && playerImg.height) {
+    const imgRatio = playerImg.width / playerImg.height;
+    const cardRatio = W / H;
+    let sx = 0, sy = 0, sw = playerImg.width, sh = playerImg.height;
+    if (imgRatio > cardRatio) {
+      sw = playerImg.height * cardRatio;
+      sx = (playerImg.width - sw) / 2;
+    } else {
+      sh = playerImg.width / cardRatio;
+      sy = Math.max(0, (playerImg.height - sh) * 0.12);
+    }
+    ctx.drawImage(playerImg, sx, sy, sw, sh, 0, 0, W, H);
+  }
+
+  // Fundido inferior elegante hacia el azul noche de la portada
+  const bottomFade = ctx.createLinearGradient(0, H * 0.56, 0, H);
+  bottomFade.addColorStop(0, 'rgba(26, 35, 78, 0)');
+  bottomFade.addColorStop(0.65, 'rgba(26, 35, 78, 0.55)');
+  bottomFade.addColorStop(1, 'rgba(26, 35, 78, 0.96)');
+  ctx.fillStyle = bottomFade;
+  ctx.fillRect(0, H * 0.56, W, H * 0.44);
+
+  // Sombra interior sutil en el borde para integrar fondos blancos
+  traceRoundedRect(ctx, 3, 3, W - 6, H - 6, R);
+  ctx.lineWidth = 14;
+  ctx.strokeStyle = 'rgba(24, 34, 75, 0.16)';
+  ctx.stroke();
+
+  // 2. PÍLDORA FLOTANTE VISION OS (Cristal Azul Noche + Orbe Luminoso)
+  const rawVal = String(badgeValue || '-').trim();
+  const hasSlash10 = rawVal.includes('/10');
+  const mainVal = hasSlash10 ? rawVal.split('/')[0].trim() : rawVal;
+  const numScore = parseFloat(mainVal.replace(',', '.'));
+
+  // Semáforo inteligente según nota/forma
+  let dotHex = '#38BDF8';
+  let dotRgba = 'rgba(56, 189, 248, 0.24)';
+  if (!isNaN(numScore)) {
+    if (numScore >= 7.0) { dotHex = '#34D399'; dotRgba = 'rgba(52, 211, 153, 0.24)'; }
+    else if (numScore >= 5.0) { dotHex = '#FBBF24'; dotRgba = 'rgba(251, 191, 36, 0.24)'; }
+    else { dotHex = '#FB7185'; dotRgba = 'rgba(251, 113, 133, 0.25)'; }
+  } else if (/excep|alt/i.test(mainVal)) {
+    dotHex = '#34D399'; dotRgba = 'rgba(52, 211, 153, 0.24)';
+  }
+
+  ctx.font = `italic 900 32px ${fontStack}`;
+  const mainW = ctx.measureText(mainVal).width;
+  ctx.font = `800 17px ${fontStack}`;
+  const sufW = hasSlash10 ? ctx.measureText('/10').width + 4 : 0;
+  ctx.font = `800 14px ${fontStack}`;
+  const lblW = ctx.measureText(String(badgeLabel || '').toUpperCase()).width;
+
+  const pillH = 84;
+  const pillW = Math.max(214, Math.round(96 + Math.max(mainW + sufW, lblW) + 26));
+  const px = W - pillW - 34;
+  const py = 34;
+
+  // Sombra flotante de la píldora sobre la foto
+  ctx.save();
+  ctx.shadowColor = 'rgba(10, 16, 41, 0.42)';
+  ctx.shadowBlur = 22;
+  ctx.shadowOffsetY = 8;
+  traceRoundedRect(ctx, px, py, pillW, pillH, pillH / 2);
+  const pillGrad = ctx.createLinearGradient(px, py, px + pillW, py + pillH);
+  pillGrad.addColorStop(0, 'rgba(30, 44, 98, 0.90)');
+  pillGrad.addColorStop(0.55, 'rgba(21, 31, 70, 0.93)');
+  pillGrad.addColorStop(1, 'rgba(15, 22, 52, 0.95)');
+  ctx.fillStyle = pillGrad;
+  ctx.fill();
+  ctx.restore();
+
+  // Brillo especular superior de cristal en la píldora
+  ctx.save();
+  traceRoundedRect(ctx, px, py, pillW, pillH, pillH / 2);
+  ctx.clip();
+  const topSheen = ctx.createLinearGradient(0, py, 0, py + pillH * 0.55);
+  topSheen.addColorStop(0, 'rgba(255, 255, 255, 0.22)');
+  topSheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = topSheen;
+  ctx.fillRect(px, py, pillW, pillH * 0.55);
+  ctx.restore();
+
+  // Borde cristal nítido de la píldora
+  traceRoundedRect(ctx, px, py, pillW, pillH, pillH / 2);
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
+  ctx.stroke();
+
+  // Orbe luminoso izquierdo dentro de la píldora
+  const orbX = px + 42;
+  const orbY = py + pillH / 2;
+  ctx.beginPath();
+  ctx.arc(orbX, orbY, 24, 0, Math.PI * 2);
+  ctx.fillStyle = dotRgba;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = dotHex;
+  ctx.stroke();
+
+  ctx.save();
+  ctx.shadowColor = dotHex;
+  ctx.shadowBlur = 12;
+  ctx.beginPath();
+  ctx.arc(orbX, orbY, 8.5, 0, Math.PI * 2);
+  ctx.fillStyle = dotHex;
+  ctx.fill();
+  ctx.restore();
+
+  // Etiqueta superior y valor principal dentro de la píldora
+  const textX = px + 78;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#BAE6FD';
+  ctx.font = `800 13.5px ${fontStack}`;
+  ctx.fillText(String(badgeLabel || 'FORMA').toUpperCase(), textX, py + 31);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `italic 900 31px ${fontStack}`;
+  ctx.fillText(mainVal, textX, py + 63);
+
+  if (hasSlash10) {
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.78)';
+    ctx.font = `800 17px ${fontStack}`;
+    ctx.fillText('/10', textX + mainW + 4, py + 62);
+  }
+
+  ctx.restore();
+
+  // 3. Marco exterior visionOS de cristal con brillo diagonal
+  traceRoundedRect(ctx, 3, 3, W - 6, H - 6, R);
+  const rimGrad = ctx.createLinearGradient(0, 0, W, H);
+  rimGrad.addColorStop(0, 'rgba(125, 211, 252, 0.85)');
+  rimGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.55)');
+  rimGrad.addColorStop(1, 'rgba(56, 189, 248, 0.40)');
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = rimGrad;
+  ctx.stroke();
+
+  return canvas.toDataURL('image/png');
 };
 
 // ==========================================
@@ -549,21 +752,17 @@ const exportarPDFVectorial = async (gk, matches, rivals, activeSeason, showNotif
     const polW = nextMatchPdf ? 114 : 140;
     const polX = (W - polW) / 2;
 
-    doc.setFillColor(35, 56, 122);
-    doc.setDrawColor(125, 211, 252);
-    doc.setLineWidth(0.5);
-    doc.roundedRect(polX, polY, polW, polH, 8, 8, 'FD');
-    if (photoB64) doc.addImage(photoB64, 'PNG', polX + 2, polY + 2, polW - 4, polH - 4);
-
-    doc.setFillColor(16, 185, 129);
-    doc.roundedRect(polX + polW - 33, polY + 6, 27, 12, 3.5, 3.5, 'F');
-    doc.setTextColor(255, 255, 255);
-    doc.setFont("Roboto", "bold");
-    doc.setFontSize(6.3);
-    doc.text("FORMA", polX + polW - 19.5, polY + 10.5, { align: 'center' });
-    doc.setFont("Roboto", "bolditalic");
-    doc.setFontSize(10.5);
-    doc.text(`${formVal}/10`, polX + polW - 19.5, polY + 16.2, { align: 'center' });
+    const planCoverCardB64 = await generateCoverPortraitCardB64(
+      gk.photoUrl,
+      gk.name,
+      "FORMA",
+      `${formVal}/10`,
+      polW,
+      polH
+    );
+    if (planCoverCardB64) {
+      doc.addImage(planCoverCardB64, 'PNG', polX, polY, polW, polH);
+    }
 
     const titleBaseY = polY + polH + 12;
     if (typeof doc.setCharSpace === 'function') doc.setCharSpace(0);
@@ -1275,8 +1474,10 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
 
     const st = computeGkFullTrimestralStats(gk, matches);
     const radarB64 = generateRadarChartBase64(gk.skills, gk.name);
-    const [photoB64, atmShieldB64, iCalendar] = await Promise.all([
+    const formValInit = Number(parseFloat(gk.form || 5.0)).toFixed(1);
+    const [photoB64, coverCardB64, atmShieldB64, iCalendar] = await Promise.all([
       loadGkPhotoBase64(gk.photoUrl, gk.name, false),
+      generateCoverPortraitCardB64(gk.photoUrl, gk.name, "FORMA", `${formValInit}/10`, 140, 146),
       safeImgLoad(ESCUDO_ATM_URL),
       loadIconB64('calendar', '#272E61')
     ]);
@@ -1407,25 +1608,10 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     doc.roundedRect(W - 38, 13, 22, 22, 5, 5, 'F');
     if (atmShieldB64) doc.addImage(atmShieldB64, 'PNG', W - 35.5, 15.5, 17, 17);
 
-    // Retrato central fundido del portero en marco estudio visionOS
-    doc.setFillColor(35, 56, 122);
-    doc.setDrawColor(125, 211, 252);
-    doc.setLineWidth(0.5);
-    doc.roundedRect(35, 42, 140, 146, 8, 8, 'FD');
-    if (photoB64) {
-      doc.addImage(photoB64, 'PNG', 37, 44, 136, 142);
+    // Retrato editorial redondeado con Píldora Flotante visionOS integrada
+    if (coverCardB64) {
+      doc.addImage(coverCardB64, 'PNG', 35, 42, 140, 146);
     }
-
-    // Etiqueta flotante de Estado de Forma sobre la portada
-    doc.setFillColor(16, 185, 129);
-    doc.roundedRect(142, 49, 27, 12, 3.5, 3.5, 'F');
-    doc.setTextColor(255, 255, 255);
-    doc.setFont("Roboto", "bold");
-    doc.setFontSize(6.5);
-    doc.text("FORMA", 155.5, 53.5, { align: 'center' });
-    doc.setFont("Roboto", "bolditalic");
-    doc.setFontSize(11);
-    doc.text(`${formVal}/10`, 155.5, 59.2, { align: 'center' });
 
     // Subtítulo Dorado 100% CENTRADO
     if (typeof doc.setCharSpace === 'function') doc.setCharSpace(0);
@@ -1469,8 +1655,8 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
 
     const coverKpis = [
       { l: 'MINUTOS', v: String(st.minutes), c: [56, 189, 248] },
-      { l: 'PARTIDOS (TIT)', v: `${st.played} (${st.starts})`, c: [255, 255, 255] },
-      { l: 'SUPLENCIAS', v: String(st.subs), c: [196, 181, 253] },
+      { l: 'CONVOCATORIAS', v: String(st.callUps), c: [255, 255, 255] },
+      { l: 'PARTIDOS JUG.', v: String(st.played), c: [196, 181, 253] },
       { l: 'PORTERÍAS A 0', v: String(st.cleanSheets), c: [52, 211, 153] },
       { l: 'GOLES ENC.', v: String(st.goalsConceded), c: [252, 165, 165] }
     ];
@@ -2083,10 +2269,10 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
     let coverKpis = [];
     if (informe.tipo === 'partido') {
       coverKpis = [
-        { l: 'CONDICIÓN', v: (informe.partidoTitular || 'TIT').toUpperCase().substring(0, 7), c: [56, 189, 248] },
-        { l: 'MINUTOS', v: `${informe.partidoMinutos || '0'}'`, c: [255, 255, 255] },
-        { l: 'RESULTADO', v: String(informe.partidoResultado || '- : -').substring(0, 9), c: [196, 181, 253] },
+        { l: 'MINUTOS', v: `${informe.partidoMinutos || '0'}'`, c: [56, 189, 248] },
+        { l: 'RESULTADO', v: String(informe.partidoResultado || '- : -').substring(0, 9), c: [255, 255, 255] },
         { l: 'PARADAS', v: String(informe.statParadas ?? 0), c: [52, 211, 153] },
+        { l: 'GOLES ENC.', v: String(informe.statGoles ?? 0), c: [252, 165, 165] },
         { l: 'NOTA PARTIDO', v: `${informe.nota || '-'}/10`, c: [251, 191, 36] }
       ];
     } else if (informe.tipo === 'torneo') {
@@ -2193,25 +2379,18 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
     doc.roundedRect(W - 38, 13, 22, 22, 5, 5, 'F');
     if (atmShieldB64) doc.addImage(atmShieldB64, 'PNG', W - 35.5, 15.5, 17, 17);
 
-    // Retrato central fundido del portero en marco estudio visionOS
-    doc.setFillColor(35, 56, 122);
-    doc.setDrawColor(125, 211, 252);
-    doc.setLineWidth(0.5);
-    doc.roundedRect(35, 42, 140, 146, 8, 8, 'FD');
-    if (photoB64) {
-      doc.addImage(photoB64, 'PNG', 37, 44, 136, 142);
+    // Retrato editorial redondeado con Píldora Flotante visionOS integrada
+    const coverCardReportB64 = await generateCoverPortraitCardB64(
+      gk?.photoUrl,
+      gk?.name || 'Portero',
+      meta.floatTop,
+      meta.floatVal,
+      140,
+      146
+    );
+    if (coverCardReportB64) {
+      doc.addImage(coverCardReportB64, 'PNG', 35, 42, 140, 146);
     }
-
-    // Etiqueta flotante superior derecha sobre retrato
-    doc.setFillColor(16, 185, 129);
-    doc.roundedRect(140, 49, 29, 12, 3.5, 3.5, 'F');
-    doc.setTextColor(255, 255, 255);
-    doc.setFont("Roboto", "bold");
-    doc.setFontSize(6.3);
-    doc.text(meta.floatTop, 154.5, 53.5, { align: 'center' });
-    doc.setFont("Roboto", "bolditalic");
-    doc.setFontSize(10.5);
-    doc.text(meta.floatVal, 154.5, 59.2, { align: 'center' });
 
     // Si es Torneo con QR activo, placa cristal con QR en esquina inferior izquierda del retrato
     if (informe.tipo === 'torneo' && qrCodeB64) {
@@ -2580,7 +2759,10 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
     // 1. INFORME DE PARTIDO VISION OS
     if (informe.tipo === 'partido') {
       addInteriorPage("Análisis Técnico-Táctico de Partido");
-      drawGkIdentityBanner("NOTA PARTIDO", `${informe.nota || '-'}/10`, `${informe.partidoTitular || 'Titular'} · ${informe.partidoMinutos || 0}'`);
+      const subEstado = informe.partidoTitular
+        ? `${informe.partidoTitular} · ${informe.partidoMinutos || 0}'`
+        : `${informe.partidoMinutos || 0} min`;
+      drawGkIdentityBanner("NOTA PARTIDO", `${informe.nota || '-'}/10`, subEstado);
 
       // Marcador Oficial del Encuentro
       doc.setFillColor(...navy);
