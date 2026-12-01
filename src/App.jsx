@@ -2098,7 +2098,7 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     // =========================================================
     doc.addPage();
     drawInteriorHeader(
-      isFinal ? "Conclusiones y Balance Ejecutivo de Temporada" : "Decisión Técnica y Balance Ejecutivo Trimestral",
+      isFinal ? "Conclusiones y Balance de Temporada" : "Decisión Técnica y Balance Trimestral",
       3
     );
 
@@ -2141,7 +2141,7 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     doc.setFont("Roboto", "bold");
     doc.setFontSize(11);
     doc.text(
-      isFinal ? `VALORACIÓN EJECUTIVA DE LA TEMPORADA ${seasonLabel}` : `VALORACIÓN EJECUTIVA DEL ${trimLabel}`,
+      isFinal ? `VALORACIÓN DE LA TEMPORADA ${seasonLabel}` : `VALORACIÓN DEL ${trimLabel}`,
       20,
       y3 + 5
     );
@@ -2574,31 +2574,36 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
     doc.setFontSize(230);
     doc.text(String(gk?.number || '1'), W - 16, 175, { align: 'right' });
 
-    // Insignia Doble Corporativa Superior (Blanco Perla + Rojo Atlético)
-    doc.setFont("Roboto", "bolditalic");
-    doc.setFontSize(10);
-    const leftW = doc.getTextWidth(meta.tagLeft) + 12;
-    doc.setFontSize(10.5);
-    const rightW = Math.min(92, doc.getTextWidth(meta.tagRight) + 14);
-    const totalBadgeW = leftW + rightW;
+    // Insignia Superior Izquierda en Portada: Insignia de Podio/Clasificación en Torneo o Píldora Doble Corporativa
+    if (informe.tipo === 'torneo' && String(informe.posFinalTorneo || '').trim() !== '') {
+      const coverRankImg = generateTournamentRankBadgeB64(informe.posFinalTorneo);
+      doc.addImage(coverRankImg, 'PNG', 16, 13.5, 76, 25);
+    } else {
+      doc.setFont("Roboto", "bolditalic");
+      doc.setFontSize(10);
+      const leftW = doc.getTextWidth(meta.tagLeft) + 12;
+      doc.setFontSize(10.5);
+      const rightW = Math.min(92, doc.getTextWidth(meta.tagRight) + 14);
+      const totalBadgeW = leftW + rightW;
 
-    doc.setFillColor(...redAtm);
-    doc.setDrawColor(255, 255, 255);
-    doc.setLineWidth(0.45);
-    doc.roundedRect(16, 17, totalBadgeW, 14, 4.5, 4.5, 'FD');
+      doc.setFillColor(...redAtm);
+      doc.setDrawColor(255, 255, 255);
+      doc.setLineWidth(0.45);
+      doc.roundedRect(16, 17, totalBadgeW, 14, 4.5, 4.5, 'FD');
 
-    doc.setFillColor(255, 255, 255);
-    doc.roundedRect(16.6, 17.6, leftW, 12.8, 4, 4, 'F');
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(16.6, 17.6, leftW, 12.8, 4, 4, 'F');
 
-    doc.setTextColor(...navy);
-    doc.setFont("Roboto", "bolditalic");
-    doc.setFontSize(9.8);
-    doc.text(meta.tagLeft, 16.6 + leftW / 2, 25.4, { align: 'center' });
+      doc.setTextColor(...navy);
+      doc.setFont("Roboto", "bolditalic");
+      doc.setFontSize(9.8);
+      doc.text(meta.tagLeft, 16.6 + leftW / 2, 25.4, { align: 'center' });
 
-    doc.setTextColor(255, 255, 255);
-    doc.setFont("Roboto", "bolditalic");
-    doc.setFontSize(10.2);
-    doc.text(meta.tagRight, 16.6 + leftW + rightW / 2 - 0.3, 25.5, { align: 'center', maxWidth: rightW - 4 });
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("Roboto", "bolditalic");
+      doc.setFontSize(10.2);
+      doc.text(meta.tagRight, 16.6 + leftW + rightW / 2 - 0.3, 25.5, { align: 'center', maxWidth: rightW - 4 });
+    }
 
     // Medallón Perla Escudo ATM (y Logo de Torneo si procede)
     if (informe.tipo === 'torneo' && torneoLogoB64) {
