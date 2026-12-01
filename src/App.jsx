@@ -409,6 +409,264 @@ const loadGkPhotoBase64 = async (url, fallbackName, darkMode) => {
 };
 
 // Retrato Editorial de Portada con Esquinas Redondeadas Perfectas + Píldora Flotante visionOS
+// 1. Píldora Superior Derecha de Cabecera Interior en Cristal visionOS (Reemplaza el bloque rojo plano)
+const generateHeaderGlassPillB64 = (text = 'TORNEO') => {
+  const W = 360, H = 96, R = 48;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const fontStack = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+
+  ctx.save();
+  traceRoundedRect(ctx, 4, 4, W - 8, H - 8, R);
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#E03B2B');
+  bg.addColorStop(0.55, '#CB3524');
+  bg.addColorStop(1, '#8F1D18');
+  ctx.fillStyle = bg;
+  ctx.fill();
+
+  ctx.clip();
+  const sheen = ctx.createLinearGradient(0, 4, 0, H * 0.52);
+  sheen.addColorStop(0, 'rgba(255,255,255,0.34)');
+  sheen.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, W, H * 0.55);
+  ctx.restore();
+
+  traceRoundedRect(ctx, 4, 4, W - 8, H - 8, R);
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
+  ctx.stroke();
+
+  const label = String(text || '').toUpperCase();
+  ctx.font = `italic 900 26px ${fontStack}`;
+  while (ctx.measureText(label).width > W - 78 && parseInt(ctx.font.match(/\d+/)?.[0] || 20) > 17) {
+    const cur = parseInt(ctx.font.match(/\d+/)[0]) - 1;
+    ctx.font = `italic 900 ${cur}px ${fontStack}`;
+  }
+  const tw = ctx.measureText(label).width;
+  const startX = (W - (tw + 26)) / 2;
+
+  ctx.save();
+  ctx.shadowColor = '#FFFFFF';
+  ctx.shadowBlur = 10;
+  ctx.beginPath();
+  ctx.arc(startX + 7, H / 2, 6, 0, Math.PI * 2);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.restore();
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, startX + 24, H / 2 + 1);
+
+  return canvas.toDataURL('image/png');
+};
+
+// 2. Tarjeta Cristal Derecha para Ficha Técnica del Portero en Página 2 (Sustituye recuadro plano oscuro)
+const generateIdentityStatGlassB64 = (topLabel = 'ESTADO DE FORMA', mainValue = '8.0', subText = 'Temp. 2026/27') => {
+  const W = 310, H = 250, R = 36;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const fontStack = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+
+  ctx.save();
+  traceRoundedRect(ctx, 4, 4, W - 8, H - 8, R);
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#324B9E');
+  bg.addColorStop(0.5, '#21316D');
+  bg.addColorStop(1, '#15204A');
+  ctx.fillStyle = bg;
+  ctx.fill();
+
+  ctx.clip();
+  const glow = ctx.createRadialGradient(W / 2, 30, 8, W / 2, 50, 170);
+  glow.addColorStop(0, 'rgba(56, 189, 248, 0.32)');
+  glow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+
+  const sheen = ctx.createLinearGradient(0, 0, 0, H * 0.42);
+  sheen.addColorStop(0, 'rgba(255,255,255,0.20)');
+  sheen.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, W, H * 0.42);
+  ctx.restore();
+
+  traceRoundedRect(ctx, 4, 4, W - 8, H - 8, R);
+  ctx.lineWidth = 3.2;
+  ctx.strokeStyle = 'rgba(125, 211, 252, 0.65)';
+  ctx.stroke();
+
+  // Etiqueta superior
+  ctx.fillStyle = '#BAE6FD';
+  ctx.font = `800 18px ${fontStack}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(topLabel || '').toUpperCase(), W / 2, 42);
+
+  // Valor central con semáforo luminoso
+  const valClean = String(mainValue || '-');
+  const num = parseFloat(valClean.replace(',', '.'));
+  let valColor = '#34D399';
+  if (!isNaN(num)) {
+    if (num >= 7) valColor = '#34D399';
+    else if (num >= 5) valColor = '#FBBF24';
+    else valColor = '#FB7185';
+  }
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.35)';
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = valColor;
+  let vFont = 68;
+  ctx.font = `italic 900 ${vFont}px ${fontStack}`;
+  while (ctx.measureText(valClean).width > W - 44 && vFont > 34) {
+    vFont -= 3;
+    ctx.font = `italic 900 ${vFont}px ${fontStack}`;
+  }
+  ctx.fillText(valClean, W / 2, 124);
+  ctx.restore();
+
+  // Cápsula inferior interna
+  traceRoundedRect(ctx, 24, H - 62, W - 48, 40, 20);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.stroke();
+
+  ctx.fillStyle = '#F1F5F9';
+  ctx.font = `800 18px ${fontStack}`;
+  let subStr = String(subText || '');
+  while (ctx.measureText(subStr).width > W - 68 && subStr.length > 4) {
+    subStr = subStr.slice(0, -1);
+  }
+  ctx.fillText(subStr, W / 2, H - 41);
+
+  return canvas.toDataURL('image/png');
+};
+
+// 3. Insignia Trofeo / Podio visionOS para Clasificación Final de Torneo (Oro 1º, Plata 2º, Bronce 3º)
+const generateTournamentRankBadgeB64 = (rawPos = '') => {
+  const W = 500, H = 164, R = 34;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const fontStack = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+
+  const clean = String(rawPos || '-').trim();
+  const low = clean.toLowerCase();
+
+  let theme = {
+    g1: '#2563EB', g2: '#1D3578', g3: '#152252',
+    border: 'rgba(125, 211, 252, 0.75)',
+    orbBg: 'rgba(56, 189, 248, 0.22)',
+    accent: '#7DD3FC',
+    title: clean.toUpperCase() || 'PARTICIPANTE',
+    medalText: '★'
+  };
+
+  const isFirst = (low.includes('campe') && !low.includes('sub')) || /^1(\s|$|º|°|er|ro)/i.test(clean) || low.includes('primer');
+  const isSecond = low.includes('subcampe') || /^2(\s|$|º|°|do)/i.test(clean) || low.includes('segund') || low === 'plata';
+  const isThird = /^3(\s|$|º|°|er|ro)/i.test(clean) || low.includes('tercer') || low === 'bronce';
+
+  if (isFirst) {
+    theme = {
+      g1: '#F59E0B', g2: '#B45309', g3: '#78350F',
+      border: 'rgba(253, 230, 138, 0.92)',
+      orbBg: 'rgba(254, 243, 199, 0.24)',
+      accent: '#FDE68A',
+      title: clean.length <= 3 ? `${clean.toUpperCase()} · CAMPEÓN` : clean.toUpperCase(),
+      medalText: '1º'
+    };
+  } else if (isSecond) {
+    theme = {
+      g1: '#64748B', g2: '#334155', g3: '#1E293B',
+      border: 'rgba(226, 232, 240, 0.90)',
+      orbBg: 'rgba(241, 245, 249, 0.22)',
+      accent: '#F1F5F9',
+      title: clean.length <= 3 ? `${clean.toUpperCase()} · SUBCAMPEÓN` : clean.toUpperCase(),
+      medalText: '2º'
+    };
+  } else if (isThird) {
+    theme = {
+      g1: '#D97706', g2: '#9A3412', g3: '#5C220B',
+      border: 'rgba(254, 215, 170, 0.85)',
+      orbBg: 'rgba(255, 237, 213, 0.22)',
+      accent: '#FED7AA',
+      title: clean.length <= 3 ? `${clean.toUpperCase()} · PODIO` : clean.toUpperCase(),
+      medalText: '3º'
+    };
+  }
+
+  ctx.save();
+  traceRoundedRect(ctx, 4, 4, W - 8, H - 8, R);
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, theme.g1);
+  bg.addColorStop(0.55, theme.g2);
+  bg.addColorStop(1, theme.g3);
+  ctx.fillStyle = bg;
+  ctx.fill();
+
+  ctx.clip();
+  const sheen = ctx.createLinearGradient(0, 0, 0, H * 0.5);
+  sheen.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
+  sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, W, H * 0.5);
+  ctx.restore();
+
+  traceRoundedRect(ctx, 4, 4, W - 8, H - 8, R);
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = theme.border;
+  ctx.stroke();
+
+  // Medallón izquierdo con brillo metálico
+  const cx = 74, cy = H / 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 46, 0, Math.PI * 2);
+  ctx.fillStyle = theme.orbBg;
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = theme.border;
+  ctx.stroke();
+
+  // Cinta superior decorativa de medalla
+  ctx.fillStyle = '#CB3524';
+  ctx.fillRect(cx - 14, cy - 44, 14, 12);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(cx, cy - 44, 14, 12);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `italic 900 34px ${fontStack}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(theme.medalText, cx, cy + 5);
+
+  // Textos derecha
+  const tx = 138;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = theme.accent;
+  ctx.font = `800 18px ${fontStack}`;
+  ctx.fillText('CLASIFICACIÓN FINAL', tx, 58);
+
+  ctx.fillStyle = '#FFFFFF';
+  let tSize = 36;
+  ctx.font = `italic 900 ${tSize}px ${fontStack}`;
+  while (ctx.measureText(theme.title).width > W - tx - 26 && tSize > 21) {
+    tSize -= 2;
+    ctx.font = `italic 900 ${tSize}px ${fontStack}`;
+  }
+  ctx.fillText(theme.title, tx, 114);
+
+  return canvas.toDataURL('image/png');
+};
+
 const generateCoverPortraitCardB64 = async (url, fallbackName, badgeLabel = 'FORMA', badgeValue = '5.0/10', widthMm = 140, heightMm = 146) => {
   const loadSafeImg = (src) => new Promise((res) => {
     if (!src) return res(null);
@@ -687,12 +945,8 @@ const exportarPDFVectorial = async (gk, matches, rivals, activeSeason, showNotif
       doc.setTextColor(186, 230, 253);
       doc.text(`${sectionSub.toUpperCase()}  •  ${gk.team || 'ACADEMIA'}  •  TEMP. ${seasonLabel}`, 34, 20);
 
-      doc.setFillColor(...redAtm);
-      doc.roundedRect(W - 54, 8.5, 40, 11, 3, 3, 'F');
-      doc.setTextColor(255, 255, 255);
-      doc.setFontSize(7.8);
-      doc.setFont("Roboto", "bold");
-      doc.text(`TEMP. ${seasonLabel}`, W - 34, 15.3, { align: 'center' });
+      const hdrPillPlan = generateHeaderGlassPillB64(`TEMP. ${seasonLabel}`);
+      doc.addImage(hdrPillPlan, 'PNG', W - 56, 8, 42, 11.5);
 
       doc.setDrawColor(...borderSoft);
       doc.setLineWidth(0.3);
@@ -925,21 +1179,12 @@ const exportarPDFVectorial = async (gk, matches, rivals, activeSeason, showNotif
     doc.setTextColor(186, 230, 253);
     doc.text(`Nac.: ${(gk.nationality || 'España').toUpperCase()}   •   Edad: ${computedAge} años (${gk.birthYear || '--'})   •   Pie: ${gk.foot || 'Derecho'}   •   Mano: ${gk.hand || 'Derecha'}`, 48, 64.5);
 
-    doc.setFillColor(26, 34, 76);
-    doc.setDrawColor(56, 189, 248);
-    doc.setLineWidth(0.35);
-    doc.roundedRect(W - 54, 37.5, 36, 30, 3.5, 3.5, 'FD');
-    doc.setTextColor(148, 163, 184);
-    doc.setFontSize(6.5);
-    doc.text("ESTADO DE FORMA", W - 36, 43.5, { align: 'center' });
-    doc.setTextColor(52, 211, 153);
-    doc.setFont("Roboto", "bolditalic");
-    doc.setFontSize(18);
-    doc.text(formVal, W - 36, 54, { align: 'center' });
-    doc.setTextColor(226, 232, 240);
-    doc.setFont("Roboto", "bold");
-    doc.setFontSize(7);
-    doc.text(`Conv: ${st.callUps}/${st.teamMatches} (${st.callUpsPercent}%)`, W - 36, 63, { align: 'center' });
+    const idGlassPlan = generateIdentityStatGlassB64(
+      "ESTADO DE FORMA",
+      formVal,
+      `Conv: ${st.callUps}/${st.teamMatches} (${st.callUpsPercent}%)`
+    );
+    doc.addImage(idGlassPlan, 'PNG', W - 55, 37, 37, 31);
 
     doc.setFillColor(...redAtm);
     doc.roundedRect(14, 76, 3.5, 6.5, 1, 1, 'F');
@@ -1534,13 +1779,9 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
       doc.setTextColor(186, 230, 253);
       doc.text(`${sectionSub.toUpperCase()}  •  ${gk.team || 'ACADEMIA'}  •  TEMP. ${seasonLabel}`, 34, 20);
 
-      // Píldora derecha Trimestre / Final Temporada
-      doc.setFillColor(...redAtm);
-      doc.roundedRect(W - 56, 8.5, 42, 11, 3, 3, 'F');
-      doc.setTextColor(255, 255, 255);
-      doc.setFontSize(8);
-      doc.setFont("Roboto", "bold");
-      doc.text(headerBadgeText, W - 35, 15.3, { align: 'center' });
+      // Píldora derecha en Cristal visionOS HD
+      const hdrPillTrim = generateHeaderGlassPillB64(headerBadgeText);
+      doc.addImage(hdrPillTrim, 'PNG', W - 56, 8, 42, 11.5);
 
       // Pie de página sutil
       doc.setDrawColor(...borderSoft);
@@ -1722,23 +1963,13 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
       64.5
     );
 
-    // Caja derecha Estado de Forma + Convocatorias
-    doc.setFillColor(26, 34, 76);
-    doc.setDrawColor(56, 189, 248);
-    doc.setLineWidth(0.35);
-    doc.roundedRect(W - 54, 37.5, 36, 30, 3.5, 3.5, 'FD');
-    doc.setTextColor(148, 163, 184);
-    doc.setFont("Roboto", "bold");
-    doc.setFontSize(6.5);
-    doc.text("ESTADO DE FORMA", W - 36, 43.5, { align: 'center' });
-    doc.setTextColor(52, 211, 153);
-    doc.setFont("Roboto", "bolditalic");
-    doc.setFontSize(18);
-    doc.text(formVal, W - 36, 54, { align: 'center' });
-    doc.setTextColor(226, 232, 240);
-    doc.setFont("Roboto", "bold");
-    doc.setFontSize(7);
-    doc.text(`Conv: ${st.callUps}/${st.teamMatches} (${st.callUpsPercent}%)`, W - 36, 63, { align: 'center' });
+    // Caja derecha Estado de Forma + Convocatorias en Cristal visionOS HD
+    const idGlassTrim = generateIdentityStatGlassB64(
+      "ESTADO DE FORMA",
+      formVal,
+      `Conv: ${st.callUps}/${st.teamMatches} (${st.callUpsPercent}%)`
+    );
+    doc.addImage(idGlassTrim, 'PNG', W - 55, 37, 37, 31);
 
     // 2. BLOQUE BENTO DE 6 ESTADÍSTICAS CON GRÁFICOS DONUT
     doc.setFillColor(...redAtm);
@@ -2503,13 +2734,9 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
       doc.setTextColor(186, 230, 253);
       doc.text(`${sectionSub.toUpperCase()}  •  ${gk?.team || 'ACADEMIA'}  •  ${fechaFmt}`, 34, 20);
 
-      // Píldora derecha
-      doc.setFillColor(...redAtm);
-      doc.roundedRect(W - 54, 8.5, 40, 11, 3, 3, 'F');
-      doc.setTextColor(255, 255, 255);
-      doc.setFontSize(7.8);
-      doc.setFont("Roboto", "bold");
-      doc.text(meta.hdrBadge, W - 34, 15.3, { align: 'center' });
+      // Píldora derecha en Cristal visionOS HD
+      const hdrPillImg = generateHeaderGlassPillB64(meta.hdrBadge);
+      doc.addImage(hdrPillImg, 'PNG', W - 56, 8, 42, 11.5);
 
       // Pie institucional numerado
       doc.setDrawColor(...borderSoft);
@@ -2564,22 +2791,8 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
         curY + 30
       );
 
-      doc.setFillColor(26, 34, 76);
-      doc.setDrawColor(56, 189, 248);
-      doc.setLineWidth(0.35);
-      doc.roundedRect(W - 54, curY + 3.5, 36, 29, 3.5, 3.5, 'FD');
-      doc.setTextColor(148, 163, 184);
-      doc.setFont("Roboto", "bold");
-      doc.setFontSize(6.2);
-      doc.text(boxLabel.toUpperCase(), W - 36, curY + 9.2, { align: 'center' });
-      doc.setTextColor(52, 211, 153);
-      doc.setFont("Roboto", "bolditalic");
-      doc.setFontSize(15.5);
-      doc.text(String(boxVal), W - 36, curY + 19.2, { align: 'center' });
-      doc.setTextColor(226, 232, 240);
-      doc.setFont("Roboto", "bold");
-      doc.setFontSize(6.8);
-      doc.text(String(boxSub), W - 36, curY + 27.8, { align: 'center' });
+      const idGlassImg = generateIdentityStatGlassB64(boxLabel, boxVal, boxSub);
+      doc.addImage(idGlassImg, 'PNG', W - 55, curY + 3, 37, 30);
 
       curY += 42;
     };
@@ -2848,42 +3061,39 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
 
     // 2. INFORME DE TORNEO VISION OS
     else if (informe.tipo === 'torneo') {
-      addInteriorPage("Resumen Ejecutivo y Partidos del Torneo");
-      drawGkIdentityBanner("TORNEO", (informe.posFinalTorneo || 'ACTIVO').toUpperCase().substring(0, 9), gk?.team || 'Academia');
+      addInteriorPage("Resumen General y Partidos del Torneo");
+      drawGkIdentityBanner("FORMA ACTUAL", `${formVal}/10`, gk?.team || 'Academia');
 
-      // Tarjeta Destacada del Torneo + Medalla Vectorial
+      // Tarjeta Destacada del Torneo + Insignia Trofeo visionOS HD
       doc.setFillColor(...navy);
-      doc.roundedRect(14, curY, W - 28, 25, 4, 4, 'F');
+      doc.roundedRect(14, curY, W - 28, 27, 4.5, 4.5, 'F');
       doc.setFillColor(...redAtm);
-      doc.roundedRect(14, curY, 4.5, 25, 2, 2, 'F');
+      doc.roundedRect(14, curY, 4.5, 27, 2, 2, 'F');
 
       doc.setTextColor(125, 211, 252);
       doc.setFont("Roboto", "bold");
       doc.setFontSize(7.5);
-      doc.text(`${(informe.ubicacionTorneo || 'SEDE OFICIAL').toUpperCase()}  •  HOTEL: ${(informe.hotelTorneo || '-').toUpperCase()}`, 22, curY + 7.5);
+      doc.text(
+        `${(informe.ubicacionTorneo || 'SEDE OFICIAL').toUpperCase()}  •  SUPERFICIE: ${(informe.superficieTorneo || 'HIERBA ARTIFICIAL').toUpperCase()}`,
+        22,
+        curY + 8
+      );
 
       doc.setTextColor(255, 255, 255);
       doc.setFont("Roboto", "bolditalic");
-      doc.setFontSize(14.5);
-      doc.text(String(informe.titulo || 'TORNEO OFICIAL').toUpperCase(), 22, curY + 16.5, { maxWidth: 112 });
+      let tTitleSize = 15;
+      doc.setFontSize(tTitleSize);
+      const tTitleUp = String(informe.titulo || 'TORNEO OFICIAL').toUpperCase();
+      while (doc.getTextWidth(tTitleUp) > 104 && tTitleSize > 10) {
+        tTitleSize -= 0.5;
+        doc.setFontSize(tTitleSize);
+      }
+      doc.text(tTitleUp, 22, curY + 18, { maxWidth: 104 });
 
-      const posLower = String(informe.posFinalTorneo || '').toLowerCase();
-      let mColor = [35, 65, 148];
-      let mText = String(informe.posFinalTorneo || 'PARTICIPANTE').toUpperCase();
-      if (posLower.includes('campe') && !posLower.includes('sub')) { mColor = [234, 179, 8]; mText = 'CAMPEÓN'; }
-      else if (posLower.includes('subcampe') || posLower.includes('segundo')) { mColor = [148, 163, 184]; mText = 'SUBCAMPEÓN'; }
-      else if (posLower.includes('tercer') || posLower.includes('3')) { mColor = [180, 83, 9]; mText = '3º PUESTO'; }
-
-      doc.setFillColor(...mColor);
-      doc.roundedRect(W - 64, curY + 4.5, 46, 16, 3, 3, 'F');
-      doc.setTextColor(255, 255, 255);
-      doc.setFont("Roboto", "bold");
-      doc.setFontSize(6.2);
-      doc.text("CLASIFICACIÓN FINAL", W - 41, curY + 9.5, { align: 'center' });
-      doc.setFont("Roboto", "bolditalic");
-      doc.setFontSize(10.5);
-      doc.text(mText, W - 41, curY + 16.8, { align: 'center' });
-      curY += 30;
+      // Nueva Insignia Podio/Clasificación en Cristal Metálico (Oro / Plata / Bronce / Azul)
+      const rankBadgeImg = generateTournamentRankBadgeB64(informe.posFinalTorneo);
+      doc.addImage(rankBadgeImg, 'PNG', W - 74, curY + 3.5, 56, 20);
+      curY += 32;
 
       // KPIs del Torneo + Contexto
       const tMatches = Array.isArray(informe.partidosTorneo) ? informe.partidosTorneo : [];
