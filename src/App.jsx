@@ -3260,7 +3260,17 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
         { l: 'Instalaciones', v: `${informe.ctxInstalaciones || '-'}/5` }
       ], 4, "Estadísticas del Torneo");
 
-      // Tabla Cebra visionOS de Partidos del Torneo
+      // Pre-cargar escudos opcionales y banderas HD de cada partido del torneo
+      const tMatchesVisuals = await Promise.all(
+        tMatches.map(async (m) => {
+          const shieldSrc = resolveTournamentMatchShieldUrl(m, rivals);
+          const shieldB64 = shieldSrc ? await safeImgLoad(shieldSrc) : null;
+          const flagB64 = generateCountryFlagB64(m.country || 'España');
+          return { shieldB64, flagB64 };
+        })
+      );
+
+      // Tabla Cebra visionOS de Partidos del Torneo (con Bandera HD + Escudo Rival)
       drawSectionTitle(`Cuadro de Partidos Disputados (${tMatches.length})`, navy, "Partidos del Torneo");
       const drawTorneoHeader = (yTop) => {
         doc.setFillColor(...navy);
@@ -3269,9 +3279,9 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
         doc.setFont("Roboto", "bold");
         doc.setFontSize(7.5);
         doc.text("FASE", 18, yTop + 6.2);
-        doc.text("PAÍS", 48, yTop + 6.2);
-        doc.text("CLUB RIVAL", 68, yTop + 6.2);
-        doc.text("RES.", 148, yTop + 6.2, { align: 'center' });
+        doc.text("PAÍS", 50, yTop + 6.2, { align: 'center' });
+        doc.text("CLUB RIVAL", 64, yTop + 6.2);
+        doc.text("RES.", 149, yTop + 6.2, { align: 'center' });
         doc.text("G.E.", 170, yTop + 6.2, { align: 'center' });
         doc.text("MIN.", 188, yTop + 6.2, { align: 'center' });
         return yTop + 12.5;
@@ -3287,32 +3297,54 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
             addInteriorPage("Partidos del Torneo (Continuación)");
             curY = drawTorneoHeader(curY);
           }
+          const rowH = 11;
           doc.setFillColor(idx % 2 === 0 ? 255 : 246, idx % 2 === 0 ? 255 : 249, idx % 2 === 0 ? 255 : 254);
-          doc.rect(14, curY - 3.5, W - 28, 9.5, 'F');
+          doc.rect(14, curY - 4, W - 28, rowH, 'F');
           doc.setDrawColor(...borderSoft);
           doc.setLineWidth(0.25);
-          doc.line(14, curY + 6, W - 14, curY + 6);
+          doc.line(14, curY + 7, W - 14, curY + 7);
 
-          const countryClean = String(m.country || '').replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '').trim().substring(0, 3).toUpperCase() || 'ESP';
+          const vis = tMatchesVisuals[idx] || {};
           const resStr = `${m.goalsATM !== '-' && m.goalsATM !== undefined ? m.goalsATM : 0} - ${m.goalsRival !== '-' && m.goalsRival !== undefined ? m.goalsRival : 0}`;
           const gRec = m.goalsConcededByGk !== '-' && m.goalsConcededByGk !== '' && m.goalsConcededByGk !== undefined ? m.goalsConcededByGk : (m.goalsRival !== '-' ? m.goalsRival : 0);
 
+          // 1. Fase
           doc.setTextColor(...textMuted);
           doc.setFont("Roboto", "bold");
           doc.setFontSize(7.5);
-          doc.text(String(m.matchday || '-'), 18, curY + 2.2);
-          doc.text(countryClean, 48, curY + 2.2);
+          doc.text(String(m.matchday || '-'), 18, curY + 2.5);
+
+          // 2. Bandera HD centrada en la columna PAÍS
+          if (vis.flagB64) {
+            doc.addImage(vis.flagB64, 'PNG', 46.4, curY - 1.2, 7.2, 4.8);
+          }
+
+          // 3. Escudo opcional en medallón perla a la izquierda del nombre + Nombre del Club Rival
+          let rivalTextX = 64;
+          if (vis.shieldB64) {
+            doc.setFillColor(255, 255, 255);
+            doc.setDrawColor(...borderSoft);
+            doc.setLineWidth(0.25);
+            doc.roundedRect(64, curY - 2.6, 7.6, 7.6, 1.8, 1.8, 'FD');
+            doc.addImage(vis.shieldB64, 'PNG', 64.7, curY - 1.9, 6.2, 6.2);
+            rivalTextX = 73.8;
+          }
 
           doc.setTextColor(...textDark);
-          doc.text(doc.splitTextToSize(String(m.rival || 'RIVAL').toUpperCase(), 68)[0], 68, curY + 2.2);
-          doc.text(resStr, 148, curY + 2.2, { align: 'center' });
+          doc.setFont("Roboto", "bold");
+          doc.setFontSize(7.8);
+          const maxRivW = vis.shieldB64 ? 63 : 72;
+          doc.text(doc.splitTextToSize(String(m.rival || 'RIVAL').toUpperCase(), maxRivW)[0] || 'RIVAL', rivalTextX, curY + 2.5);
+
+          // 4. Resultado, Goles Encajados y Minutos
+          doc.text(resStr, 149, curY + 2.5, { align: 'center' });
 
           doc.setTextColor(parseInt(gRec) === 0 ? 16 : 203, parseInt(gRec) === 0 ? 185 : 53, parseInt(gRec) === 0 ? 129 : 36);
-          doc.text(String(gRec), 170, curY + 2.2, { align: 'center' });
+          doc.text(String(gRec), 170, curY + 2.5, { align: 'center' });
 
           doc.setTextColor(...textDark);
-          doc.text(`${m.minutes || 0}'`, 188, curY + 2.2, { align: 'center' });
-          curY += 9.5;
+          doc.text(`${m.minutes || 0}'`, 188, curY + 2.5, { align: 'center' });
+          curY += rowH;
         });
         curY += 4;
       }
@@ -4587,12 +4619,34 @@ export default function App() {
       if(!finalData.age && finalData.birthYear) finalData.age = new Date().getFullYear() - parseInt(finalData.birthYear);
     }
 
+    // Limpieza profunda: elimina cualquier valor undefined (que bloquea Firestore)
+    // y evita duplicar escudos Base64 pesados si el partido ya tiene rivalId del directorio
+    const sanitizeForFirestore = (obj) => JSON.parse(JSON.stringify(obj, (key, val) => (val === undefined ? null : val)));
+    let cleanPayload = sanitizeForFirestore(finalData);
+
+    if (collectionName === 'informes' && Array.isArray(cleanPayload.partidosTorneo)) {
+      cleanPayload.partidosTorneo = cleanPayload.partidosTorneo.map((pm) => {
+        if (pm && pm.rivalId && pm.shieldUrl && String(pm.shieldUrl).length > 500) {
+          const { shieldUrl, ...rest } = pm;
+          return rest;
+        }
+        return pm;
+      });
+    }
+
     try {
-      await setDoc(doc(db, 'artifacts', appId, 'public', 'data', collectionName, docId), finalData, { merge: true });
+      await setDoc(doc(db, 'artifacts', appId, 'public', 'data', collectionName, docId), cleanPayload, { merge: true });
       showNotification(successMsg);
       return docId;
     } catch (e) {
-      showNotification(`Error al guardar en ${collectionName}`, "error");
+      console.error(`Error Firestore en ${collectionName}:`, e);
+      const isTooLarge = String(e?.message || '').toLowerCase().includes('exceeds the maximum') || String(e?.message || '').toLowerCase().includes('size');
+      showNotification(
+        isTooLarge
+          ? "Las imágenes subidas pesan demasiado. Usa un logo más ligero."
+          : `Error al guardar en ${collectionName}`,
+        "error"
+      );
       return null;
     }
   };
@@ -11587,8 +11641,38 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                        )}
                        <label className="flex-1 flex flex-col items-center justify-center gap-2 border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-3xl p-6 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors group">
                          <UploadCloud size={24} className="text-slate-400 group-hover:text-blue-500 transition-colors" />
-                         <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 group-hover:text-blue-500 transition-colors text-center">Haz clic para subir el logo</span>
-                         <input type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
+                         <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 group-hover:text-blue-500 transition-colors text-center">
+                           {formData.logoTorneo ? 'Cambiar logo del torneo' : 'Haz clic para subir el logo'}
+                         </span>
+                         <input
+                           type="file"
+                           accept="image/*"
+                           className="hidden"
+                           onChange={(ev) => {
+                             const file = ev.target.files?.[0];
+                             if (!file) return;
+                             const reader = new FileReader();
+                             reader.onload = (loadEv) => {
+                               const im = new Image();
+                               im.onload = () => {
+                                 const canvas = document.createElement('canvas');
+                                 const MAX = 260;
+                                 let w = im.width, h = im.height;
+                                 if (w > h) { if (w > MAX) { h *= MAX / w; w = MAX; } }
+                                 else { if (h > MAX) { w *= MAX / h; h = MAX; } }
+                                 canvas.width = Math.round(w);
+                                 canvas.height = Math.round(h);
+                                 canvas.getContext('2d').drawImage(im, 0, 0, canvas.width, canvas.height);
+                                 setFormData(prev => ({
+                                   ...prev,
+                                   logoTorneo: canvas.toDataURL('image/webp', 0.82)
+                                 }));
+                               };
+                               im.src = loadEv.target.result;
+                             };
+                             reader.readAsDataURL(file);
+                           }}
+                         />
                        </label>
                      </div>
                   </div>
@@ -11618,13 +11702,14 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                             const im = new Image();
                             im.onload = () => {
                               const canvas = document.createElement('canvas');
-                              const MAX = 220;
+                              const MAX = 120;
                               let w = im.width, h = im.height;
                               if (w > h) { if (w > MAX) { h *= MAX / w; w = MAX; } }
                               else { if (h > MAX) { w *= MAX / h; h = MAX; } }
-                              canvas.width = w; canvas.height = h;
-                              canvas.getContext('2d').drawImage(im, 0, 0, w, h);
-                              updateMatch(match.id, 'shieldUrl', canvas.toDataURL('image/png', 0.9));
+                              canvas.width = Math.round(w); canvas.height = Math.round(h);
+                              canvas.getContext('2d').drawImage(im, 0, 0, canvas.width, canvas.height);
+                              updateMatch(match.id, 'rivalId', '');
+                              updateMatch(match.id, 'shieldUrl', canvas.toDataURL('image/webp', 0.8));
                             };
                             im.src = loadEv.target.result;
                           };
@@ -11656,7 +11741,8 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                                       const picked = rivals.find(r => r.id === e.target.value);
                                       if (picked) {
                                         updateMatch(match.id, 'rival', picked.name);
-                                        if (picked.shieldUrl) updateMatch(match.id, 'shieldUrl', picked.shieldUrl);
+                                        updateMatch(match.id, 'rivalId', picked.id);
+                                        updateMatch(match.id, 'shieldUrl', '');
                                       }
                                     }}
                                     className="bg-white/90 dark:bg-white/10 border border-slate-200 dark:border-white/15 rounded-full px-3 py-1 text-[10px] font-bold text-slate-600 dark:text-blue-100 outline-none cursor-pointer max-w-[185px]"
