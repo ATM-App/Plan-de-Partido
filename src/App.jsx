@@ -408,6 +408,145 @@ const loadGkPhotoBase64 = async (url, fallbackName, darkMode) => {
   });
 };
 
+// Generador de Banderas Internacionales en Alta Definición para PDFs de Torneos
+const generateCountryFlagB64 = (countryRaw = '') => {
+  const norm = String(countryRaw || '')
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, "")
+    .trim();
+
+  const W = 96, H = 64, R = 10;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  ctx.save();
+  traceRoundedRect(ctx, 1, 1, W - 2, H - 2, R);
+  ctx.clip();
+
+  const hStripes = (c1, c2, c3, h1 = H / 3, h2 = H / 3) => {
+    ctx.fillStyle = c1; ctx.fillRect(0, 0, W, h1);
+    ctx.fillStyle = c2; ctx.fillRect(0, h1, W, h2);
+    ctx.fillStyle = c3; ctx.fillRect(0, h1 + h2, W, H - h1 - h2);
+  };
+  const vStripes = (c1, c2, c3) => {
+    ctx.fillStyle = c1; ctx.fillRect(0, 0, W / 3, H);
+    ctx.fillStyle = c2; ctx.fillRect(W / 3, 0, W / 3, H);
+    ctx.fillStyle = c3; ctx.fillRect((2 * W) / 3, 0, W / 3, H);
+  };
+
+  if (!norm || norm.includes('espan') || norm.includes('spain') || /^es(p)?\b/.test(norm)) {
+    hStripes('#C60B1E', '#FFC400', '#C60B1E', H * 0.25, H * 0.5);
+  } else if (norm.includes('portug') || /^pt|por\b/.test(norm)) {
+    ctx.fillStyle = '#006600'; ctx.fillRect(0, 0, W * 0.4, H);
+    ctx.fillStyle = '#FF0000'; ctx.fillRect(W * 0.4, 0, W * 0.6, H);
+    ctx.beginPath(); ctx.arc(W * 0.4, H / 2, 11, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFCC00'; ctx.fill();
+  } else if (norm.includes('franc') || /^fr(a)?\b/.test(norm)) {
+    vStripes('#002395', '#FFFFFF', '#ED2939');
+  } else if (norm.includes('ital') || /^it(a)?\b/.test(norm)) {
+    vStripes('#009246', '#FFFFFF', '#CE2B37');
+  } else if (norm.includes('aleman') || norm.includes('german') || /^de|ger|ale\b/.test(norm)) {
+    hStripes('#000000', '#DD0000', '#FFCE00');
+  } else if (norm.includes('inglat') || norm.includes('englan') || norm.includes('reino unido') || /^en|eng|uk|gb\b/.test(norm)) {
+    ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#CE1124';
+    ctx.fillRect(W / 2 - 7, 0, 14, H);
+    ctx.fillRect(0, H / 2 - 7, W, 14);
+  } else if (norm.includes('paises bajos') || norm.includes('holand') || norm.includes('nether') || /^nl|ned|hol\b/.test(norm)) {
+    hStripes('#AE1C28', '#FFFFFF', '#21468B');
+  } else if (norm.includes('belgi') || /^be|bel\b/.test(norm)) {
+    vStripes('#000000', '#FDDA24', '#EF3340');
+  } else if (norm.includes('argent') || /^ar|arg\b/.test(norm)) {
+    hStripes('#74ACDF', '#FFFFFF', '#74ACDF');
+    ctx.beginPath(); ctx.arc(W / 2, H / 2, 7, 0, Math.PI * 2);
+    ctx.fillStyle = '#F6B40E'; ctx.fill();
+  } else if (norm.includes('brasil') || norm.includes('brazil') || /^br|bra\b/.test(norm)) {
+    ctx.fillStyle = '#009C3B'; ctx.fillRect(0, 0, W, H);
+    ctx.beginPath();
+    ctx.moveTo(W / 2, 8); ctx.lineTo(W - 10, H / 2); ctx.lineTo(W / 2, H - 8); ctx.lineTo(10, H / 2);
+    ctx.closePath(); ctx.fillStyle = '#FFDF00'; ctx.fill();
+    ctx.beginPath(); ctx.arc(W / 2, H / 2, 12, 0, Math.PI * 2);
+    ctx.fillStyle = '#002776'; ctx.fill();
+  } else if (norm.includes('venez') || /^ve|ven\b/.test(norm)) {
+    hStripes('#FFCC00', '#00247D', '#CF142B');
+    for (let k = 0; k < 8; k++) {
+      const rad = (Math.PI * (22 + k * (136 / 7))) / 180;
+      ctx.beginPath();
+      ctx.arc(W / 2 - 15 * Math.cos(rad), H * 0.62 - 10 * Math.sin(rad), 2, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF'; ctx.fill();
+    }
+  } else if (norm.includes('colomb') || /^co|col\b/.test(norm)) {
+    hStripes('#FCD116', '#003893', '#CE1126', H * 0.5, H * 0.25);
+  } else if (norm.includes('mexic') || /^mx|mex\b/.test(norm)) {
+    vStripes('#006847', '#FFFFFF', '#CE1126');
+    ctx.beginPath(); ctx.arc(W / 2, H / 2, 5, 0, Math.PI * 2);
+    ctx.fillStyle = '#8C6239'; ctx.fill();
+  } else if (norm.includes('estados unidos') || norm.includes('eeuu') || norm.includes('usa') || /^us\b/.test(norm)) {
+    for (let s = 0; s < 7; s++) {
+      ctx.fillStyle = s % 2 === 0 ? '#B22234' : '#FFFFFF';
+      ctx.fillRect(0, (s * H) / 7, W, H / 7 + 1);
+    }
+    ctx.fillStyle = '#3C3B6E'; ctx.fillRect(0, 0, W * 0.44, H * 0.54);
+  } else if (norm.includes('japon') || norm.includes('japan') || /^jp|jpn\b/.test(norm)) {
+    ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, W, H);
+    ctx.beginPath(); ctx.arc(W / 2, H / 2, 15, 0, Math.PI * 2);
+    ctx.fillStyle = '#BC002D'; ctx.fill();
+  } else if (norm.includes('marruec') || norm.includes('moroc') || /^ma|mar\b/.test(norm)) {
+    ctx.fillStyle = '#C1272D'; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#006233'; ctx.lineWidth = 3;
+    ctx.strokeRect(W / 2 - 8, H / 2 - 8, 16, 16);
+  } else if (norm.includes('croac') || /^hr|cro\b/.test(norm)) {
+    hStripes('#FF0000', '#FFFFFF', '#171796');
+  } else if (norm.includes('urugu') || /^uy|uru\b/.test(norm)) {
+    for (let s = 0; s < 9; s++) {
+      ctx.fillStyle = s % 2 === 0 ? '#FFFFFF' : '#0038A8';
+      ctx.fillRect(0, (s * H) / 9, W, H / 9 + 1);
+    }
+    ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, W * 0.36, H * 0.55);
+    ctx.beginPath(); ctx.arc(W * 0.18, H * 0.28, 7, 0, Math.PI * 2);
+    ctx.fillStyle = '#FCD116'; ctx.fill();
+  } else {
+    // Insignia elegante con las 3 letras si es otro país
+    ctx.fillStyle = '#272E61'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '900 24px system-ui, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(norm.substring(0, 3).toUpperCase() || 'INT', W / 2, H / 2 + 1);
+  }
+
+  ctx.restore();
+  traceRoundedRect(ctx, 1, 1, W - 2, H - 2, R);
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = 'rgba(39, 46, 97, 0.22)';
+  ctx.stroke();
+
+  return canvas.toDataURL('image/png');
+};
+
+// Resuelve automáticamente el escudo de un partido de torneo (manual subido o coincidencia en el directorio de Rivales)
+const resolveTournamentMatchShieldUrl = (matchItem, rivalsList = []) => {
+  if (!matchItem) return '';
+  if (matchItem.shieldUrl) return matchItem.shieldUrl;
+  if (matchItem.rivalId) {
+    const byId = rivalsList.find(r => r.id === matchItem.rivalId);
+    if (byId?.shieldUrl) return byId.shieldUrl;
+  }
+  const { baseName } = parseClubAndLetter(matchItem.rival || '');
+  const targetKey = normalizeClubKey(baseName || matchItem.rival || '');
+  if (!targetKey || targetKey.length < 3) return '';
+
+  const found = rivalsList.find((r) => {
+    if (!r.shieldUrl) return false;
+    const { baseName: rBase } = parseClubAndLetter(r.name, r.category);
+    const rKey = normalizeClubKey(rBase || r.name);
+    return rKey && (rKey === targetKey || targetKey.includes(rKey) || rKey.includes(targetKey));
+  });
+  return found?.shieldUrl || '';
+};
+
 // Retrato Editorial de Portada con Esquinas Redondeadas Perfectas + Píldora Flotante visionOS
 // 1. Píldora Superior Derecha de Cabecera Interior en Cristal visionOS (Reemplaza el bloque rojo plano)
 const generateHeaderGlassPillB64 = (text = 'TORNEO') => {
@@ -11455,76 +11594,299 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                   </div>
 
                   <div>
-                     <h3 className={sectionTitleClass}>2. Partidos y Rendimiento</h3>
-                     <div className="space-y-4">
-                        {formData.partidosTorneo.map(match => (
-                           <div key={match.id} className="bg-slate-900 dark:bg-slate-900/80 p-5 rounded-2xl border border-slate-800 relative shadow-inner">
-                              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-                                  <select value={match.matchday} onChange={(e) => updateMatch(match.id, 'matchday', e.target.value)} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white font-medium outline-none focus:border-blue-500 transition-colors">
-                                     {MATCHDAY_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-                                  </select>
-                                  <input type="text" placeholder="Nombre Rival" value={match.rival} onChange={(e) => updateMatch(match.id, 'rival', e.target.value)} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white font-medium placeholder-slate-500 outline-none focus:border-blue-500 transition-colors" />
-                                  
-                                  <select value={match.country} onChange={(e) => updateMatch(match.id, 'country', e.target.value)} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white font-medium outline-none focus:border-blue-500 transition-colors cursor-pointer">
-                                     <option value="">-- País (Opcional) --</option>
-                                     <option value="🇪🇸 España">🇪🇸 España</option>
-                                     <option value="🇵🇹 Portugal">🇵🇹 Portugal</option>
-                                     <option value="🇫🇷 Francia">🇫🇷 Francia</option>
-                                     <option value="🇮🇹 Italia">🇮🇹 Italia</option>
-                                     <option value="🇬🇧 Inglaterra">🇬🇧 Inglaterra</option>
-                                     <option value="🇩🇪 Alemania">🇩🇪 Alemania</option>
-                                     <option value="🇳🇱 Países Bajos">🇳🇱 Países Bajos</option>
-                                     <option value="🇧🇪 Bélgica">🇧🇪 Bélgica</option>
-                                     <option value="🇦🇷 Argentina">🇦🇷 Argentina</option>
-                                     <option value="🇧🇷 Brasil">🇧🇷 Brasil</option>
-                                     <option value="🇺🇸 Estados Unidos">🇺🇸 Estados Unidos</option>
-                                     <option value="🇯🇵 Japón">🇯🇵 Japón</option>
-                                     <option value="🌍 Otro">🌍 Otro</option>
-                                  </select>
-                              </div>
-                              <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
-                                  <div>
-                                     <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2 pl-2">Goles ATM</label>
-                                     <select value={match.goalsATM} onChange={(e) => updateMatch(match.id, 'goalsATM', e.target.value)} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white font-medium outline-none focus:border-blue-500 transition-colors">
-                                        <option value="-">-</option>{[0,1,2,3,4,5,6,7,8,9,10,11,12].map(n => <option key={n} value={n}>{n}</option>)}
-                                     </select>
-                                  </div>
-                                  <div>
-                                     <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2 pl-2">Goles Rival</label>
-                                     <select value={match.goalsRival} onChange={(e) => {
-                                         updateMatch(match.id, 'goalsRival', e.target.value);
-                                         if(e.target.value === '-') updateMatch(match.id, 'goalsConcededByGk', '-');
-                                     }} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white font-medium outline-none focus:border-red-500 transition-colors">
-                                        <option value="-">-</option>{[0,1,2,3,4,5,6,7,8,9,10,11,12].map(n => <option key={n} value={n}>{n}</option>)}
-                                     </select>
-                                  </div>
-                                  
-                                  <div>
-                                     {match.goalsRival !== '-' && parseInt(match.goalsRival) > 0 ? (
-                                        <div className="animate-in fade-in zoom-in duration-300">
-                                            <label className="block text-[10px] font-black uppercase tracking-widest text-amber-500 mb-2 pl-2" title="Goles que encajó específicamente este portero">Recibidos GK</label>
-                                            <select value={match.goalsConcededByGk} onChange={(e) => updateMatch(match.id, 'goalsConcededByGk', e.target.value)} className="w-full bg-amber-500/10 border border-amber-500/50 rounded-xl px-4 py-3 text-amber-500 font-bold outline-none focus:border-amber-400 focus:bg-amber-500/20 transition-all shadow-inner">
-                                                <option value="-">-</option>
-                                                {Array.from({length: parseInt(match.goalsRival) + 1}, (_, i) => i).map(n => <option key={n} value={n}>{n}</option>)}
-                                            </select>
-                                        </div>
-                                     ) : <div className="h-full"></div>}
-                                  </div>
+                     <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                      <h3 className={`${sectionTitleClass} !mb-0`}>2. Partidos y Rendimiento</h3>
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#272E61]/10 dark:bg-sky-500/15 border border-[#272E61]/15 dark:border-sky-400/25 text-[10px] font-black uppercase tracking-wider text-[#272E61] dark:text-sky-300">
+                        {formData.partidosTorneo.length} {formData.partidosTorneo.length === 1 ? 'Partido' : 'Partidos'} · Escudo Opcional
+                      </span>
+                    </div>
 
-                                  <div className="flex gap-3 items-center">
-                                     <div className="flex-1">
-                                         <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2 pl-2">Min. Jugados</label>
-                                         <input type="number" placeholder="Min" value={match.minutes} onChange={(e) => updateMatch(match.id, 'minutes', e.target.value)} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white font-medium placeholder-slate-600 outline-none focus:border-blue-500 transition-colors" />
-                                     </div>
-                                     <button type="button" onClick={() => removeMatch(match.id)} className="mt-6 w-12 h-12 flex items-center justify-center text-red-500 hover:text-red-400 bg-red-500/10 hover:bg-red-500/20 rounded-xl transition-colors shrink-0"><X size={24} strokeWidth={3}/></button>
-                                  </div>
+                    <div className="space-y-4">
+                      {formData.partidosTorneo.map((match, mIdx) => {
+                        const resolvedShield = typeof resolveTournamentMatchShieldUrl === 'function'
+                          ? resolveTournamentMatchShieldUrl(match, rivals)
+                          : (match.shieldUrl || '');
+                        const flagPreviewSrc = typeof generateCountryFlagB64 === 'function'
+                          ? generateCountryFlagB64(match.country || 'España')
+                          : null;
+
+                        const handleMatchShieldUpload = (ev) => {
+                          const file = ev.target.files?.[0];
+                          if (!file) return;
+                          const reader = new FileReader();
+                          reader.onload = (loadEv) => {
+                            const im = new Image();
+                            im.onload = () => {
+                              const canvas = document.createElement('canvas');
+                              const MAX = 220;
+                              let w = im.width, h = im.height;
+                              if (w > h) { if (w > MAX) { h *= MAX / w; w = MAX; } }
+                              else { if (h > MAX) { w *= MAX / h; h = MAX; } }
+                              canvas.width = w; canvas.height = h;
+                              canvas.getContext('2d').drawImage(im, 0, 0, w, h);
+                              updateMatch(match.id, 'shieldUrl', canvas.toDataURL('image/png', 0.9));
+                            };
+                            im.src = loadEv.target.result;
+                          };
+                          reader.readAsDataURL(file);
+                        };
+
+                        return (
+                          <div
+                            key={match.id}
+                            className="rounded-[1.75rem] bg-gradient-to-br from-white via-[#f8faff] to-[#eef3fc] dark:from-[#1d3168] dark:via-[#15244d] dark:to-[#0e1938] border border-slate-200/90 dark:border-sky-300/25 shadow-[0_10px_28px_rgba(39,46,97,0.07)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.16),0_14px_30px_rgba(7,11,24,0.35)] overflow-hidden transition-all"
+                          >
+                            {/* Sub-cabecera visionOS del Partido */}
+                            <div className="px-5 py-2.5 bg-[#272E61]/[0.04] dark:bg-white/[0.06] border-b border-slate-200/80 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2.5">
+                                <span className="px-2.5 py-0.5 rounded-full bg-[#272E61] dark:bg-sky-500 text-white text-[9px] font-black uppercase tracking-widest">
+                                  Partido {mIdx + 1}
+                                </span>
+                                <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#272E61] dark:text-sky-200">
+                                  {match.matchday || 'Fase de Torneo'}
+                                </span>
                               </div>
-                           </div>
-                        ))}
-                     </div>
-                     <button type="button" onClick={addMatch} className="w-full mt-4 py-4 rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 text-slate-600 dark:text-slate-400 font-bold uppercase tracking-widest text-sm hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 transition-all shadow-sm">
-                        + AÑADIR PARTIDO
-                     </button>
+
+                              <div className="flex items-center gap-2">
+                                {/* Selector rápido opcional para traer club y escudo desde el directorio de Rivales */}
+                                {Array.isArray(rivals) && rivals.length > 0 && (
+                                  <select
+                                    value=""
+                                    onChange={(e) => {
+                                      const picked = rivals.find(r => r.id === e.target.value);
+                                      if (picked) {
+                                        updateMatch(match.id, 'rival', picked.name);
+                                        if (picked.shieldUrl) updateMatch(match.id, 'shieldUrl', picked.shieldUrl);
+                                      }
+                                    }}
+                                    className="bg-white/90 dark:bg-white/10 border border-slate-200 dark:border-white/15 rounded-full px-3 py-1 text-[10px] font-bold text-slate-600 dark:text-blue-100 outline-none cursor-pointer max-w-[185px]"
+                                    title="Autocompletar nombre y escudo desde tu directorio de Clubes Rivales"
+                                  >
+                                    <option value="" className="text-slate-800">⚡ Traer club guardado...</option>
+                                    {[...rivals]
+                                      .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+                                      .map(rv => (
+                                        <option key={rv.id} value={rv.id} className="text-slate-800">
+                                          {rv.name}
+                                        </option>
+                                      ))}
+                                  </select>
+                                )}
+
+                                <button
+                                  type="button"
+                                  onClick={() => removeMatch(match.id)}
+                                  className="w-7 h-7 rounded-full bg-red-500/10 hover:bg-[#CB3524] text-[#CB3524] hover:text-white border border-red-500/20 flex items-center justify-center transition-all cursor-pointer shrink-0"
+                                  title="Eliminar partido"
+                                >
+                                  <X size={14} strokeWidth={2.6} />
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Cuerpo Principal del Partido */}
+                            <div className="p-5 space-y-4">
+                              {/* FILA 1: Fase + Escudo Opcional & Nombre Rival + País con Bandera HD */}
+                              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
+                                {/* Fase */}
+                                <div className="lg:col-span-3">
+                                  <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 dark:text-blue-200/75 mb-1.5 pl-1">
+                                    Fase / Ronda
+                                  </label>
+                                  <select
+                                    value={match.matchday}
+                                    onChange={(e) => updateMatch(match.id, 'matchday', e.target.value)}
+                                    className="w-full h-12 bg-white dark:bg-slate-900/75 border border-slate-200/90 dark:border-white/15 focus:border-[#272E61] dark:focus:border-sky-400 rounded-2xl px-3.5 text-xs font-extrabold text-[#272E61] dark:text-white outline-none transition-all cursor-pointer shadow-xs"
+                                  >
+                                    {MATCHDAY_OPTIONS.map(opt => (
+                                      <option key={opt} value={opt} className="text-slate-900">{opt}</option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                {/* Escudo Opcional (Medallón Perla a la izquierda) + Nombre del Club Rival */}
+                                <div className="lg:col-span-5">
+                                  <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 dark:text-blue-200/75 mb-1.5 pl-1">
+                                    Escudo (Opc.) y Club Rival
+                                  </label>
+                                  <div className="flex items-center gap-2.5">
+                                    <div className="relative shrink-0">
+                                      <label
+                                        className="w-12 h-12 rounded-2xl bg-gradient-to-b from-white to-slate-100 border-2 border-slate-200/90 dark:border-white/80 hover:border-[#CB3524] shadow-sm flex items-center justify-center p-1.5 cursor-pointer group overflow-hidden transition-all"
+                                        title="Haz clic para subir el escudo del rival (opcional)"
+                                      >
+                                        {resolvedShield ? (
+                                          <img src={resolvedShield} alt="Escudo" className="w-full h-full object-contain" />
+                                        ) : (
+                                          <div className="flex flex-col items-center justify-center text-slate-400 group-hover:text-[#CB3524] transition-colors">
+                                            <Shield size={16} />
+                                            <span className="text-[7px] font-black uppercase leading-none mt-0.5">+Logo</span>
+                                          </div>
+                                        )}
+                                        <input type="file" accept="image/*" onChange={handleMatchShieldUpload} className="hidden" />
+                                      </label>
+                                      {match.shieldUrl && (
+                                        <button
+                                          type="button"
+                                          onClick={() => updateMatch(match.id, 'shieldUrl', '')}
+                                          className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-[#CB3524] text-white flex items-center justify-center shadow-md cursor-pointer"
+                                          title="Quitar escudo subido"
+                                        >
+                                          <X size={9} strokeWidth={3} />
+                                        </button>
+                                      )}
+                                    </div>
+
+                                    <input
+                                      type="text"
+                                      placeholder="Ej: Real Madrid C.F. 'A'"
+                                      value={match.rival}
+                                      onChange={(e) => updateMatch(match.id, 'rival', e.target.value)}
+                                      className="flex-1 h-12 bg-white dark:bg-slate-900/75 border border-slate-200/90 dark:border-white/15 focus:border-[#272E61] dark:focus:border-sky-400 rounded-2xl px-4 text-xs font-extrabold text-[#272E61] dark:text-white placeholder-slate-400 outline-none transition-all shadow-xs"
+                                    />
+                                  </div>
+                                </div>
+
+                                {/* País con Vista Previa de su Bandera Real HD */}
+                                <div className="lg:col-span-4">
+                                  <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 dark:text-blue-200/75 mb-1.5 pl-1">
+                                    País del Rival
+                                  </label>
+                                  <div className="flex items-center gap-2.5 h-12 bg-white dark:bg-slate-900/75 border border-slate-200/90 dark:border-white/15 focus-within:border-[#272E61] dark:focus-within:border-sky-400 rounded-2xl px-3.5 shadow-xs">
+                                    {flagPreviewSrc && (
+                                      <img
+                                        src={flagPreviewSrc}
+                                        alt="Bandera"
+                                        className="w-7 h-[18px] rounded-[3px] object-cover shadow-xs ring-1 ring-black/10 shrink-0"
+                                      />
+                                    )}
+                                    <select
+                                      value={match.country || 'España'}
+                                      onChange={(e) => updateMatch(match.id, 'country', e.target.value)}
+                                      className="w-full bg-transparent text-xs font-extrabold text-[#272E61] dark:text-white outline-none cursor-pointer"
+                                    >
+                                      <option value="España" className="text-slate-900">España</option>
+                                      <option value="Portugal" className="text-slate-900">Portugal</option>
+                                      <option value="Francia" className="text-slate-900">Francia</option>
+                                      <option value="Italia" className="text-slate-900">Italia</option>
+                                      <option value="Inglaterra" className="text-slate-900">Inglaterra</option>
+                                      <option value="Alemania" className="text-slate-900">Alemania</option>
+                                      <option value="Países Bajos" className="text-slate-900">Países Bajos</option>
+                                      <option value="Bélgica" className="text-slate-900">Bélgica</option>
+                                      <option value="Croacia" className="text-slate-900">Croacia</option>
+                                      <option value="Argentina" className="text-slate-900">Argentina</option>
+                                      <option value="Brasil" className="text-slate-900">Brasil</option>
+                                      <option value="Uruguay" className="text-slate-900">Uruguay</option>
+                                      <option value="Venezuela" className="text-slate-900">Venezuela</option>
+                                      <option value="Colombia" className="text-slate-900">Colombia</option>
+                                      <option value="México" className="text-slate-900">México</option>
+                                      <option value="Estados Unidos" className="text-slate-900">Estados Unidos</option>
+                                      <option value="Japón" className="text-slate-900">Japón</option>
+                                      <option value="Marruecos" className="text-slate-900">Marruecos</option>
+                                    </select>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* FILA 2: Marcador Enfrentado ATM vs Rival + Goles Encajados GK + Minutos Jugados */}
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 pt-2 border-t border-slate-200/70 dark:border-white/10">
+                                {/* Goles ATM */}
+                                <div>
+                                  <label className="block text-[10px] font-black uppercase tracking-widest text-[#272E61] dark:text-sky-300 mb-1.5 pl-1">
+                                    Goles ATM
+                                  </label>
+                                  <select
+                                    value={match.goalsATM}
+                                    onChange={(e) => updateMatch(match.id, 'goalsATM', e.target.value)}
+                                    className="w-full h-11 bg-white dark:bg-slate-900/75 border border-slate-200/90 dark:border-white/15 focus:border-[#272E61] dark:focus:border-sky-400 rounded-xl px-3 text-sm font-black text-[#272E61] dark:text-white outline-none cursor-pointer tabular-nums"
+                                  >
+                                    <option value="-" className="text-slate-900">-</option>
+                                    {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map(n => (
+                                      <option key={n} value={n} className="text-slate-900">{n}</option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                {/* Goles Rival */}
+                                <div>
+                                  <label className="block text-[10px] font-black uppercase tracking-widest text-[#CB3524] dark:text-rose-300 mb-1.5 pl-1">
+                                    Goles Rival
+                                  </label>
+                                  <select
+                                    value={match.goalsRival}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      updateMatch(match.id, 'goalsRival', val);
+                                      if (val === '-' || parseInt(val) === 0) {
+                                        updateMatch(match.id, 'goalsConcededByGk', val === '0' ? '0' : '-');
+                                      }
+                                    }}
+                                    className="w-full h-11 bg-rose-50/70 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-400/35 focus:border-[#CB3524] rounded-xl px-3 text-sm font-black text-[#CB3524] dark:text-rose-200 outline-none cursor-pointer tabular-nums"
+                                  >
+                                    <option value="-" className="text-slate-900">-</option>
+                                    {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map(n => (
+                                      <option key={n} value={n} className="text-slate-900">{n}</option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                {/* Goles Encajados por este Portero */}
+                                <div>
+                                  <label
+                                    className="block text-[10px] font-black uppercase tracking-widest text-amber-600 dark:text-amber-300 mb-1.5 pl-1"
+                                    title="Goles que encajó específicamente este portero durante sus minutos"
+                                  >
+                                    G.E. Portero
+                                  </label>
+                                  {match.goalsRival !== '-' && parseInt(match.goalsRival) > 0 ? (
+                                    <select
+                                      value={match.goalsConcededByGk}
+                                      onChange={(e) => updateMatch(match.id, 'goalsConcededByGk', e.target.value)}
+                                      className="w-full h-11 bg-amber-50 dark:bg-amber-500/15 border border-amber-300 dark:border-amber-400/45 rounded-xl px-3 text-sm font-black text-amber-700 dark:text-amber-200 outline-none cursor-pointer tabular-nums"
+                                    >
+                                      <option value="-" className="text-slate-900">= Rival ({match.goalsRival})</option>
+                                      {Array.from({ length: parseInt(match.goalsRival) + 1 }, (_, i) => i).map(n => (
+                                        <option key={n} value={n} className="text-slate-900">{n}</option>
+                                      ))}
+                                    </select>
+                                  ) : (
+                                    <div className="w-full h-11 rounded-xl bg-emerald-500/10 border border-emerald-500/25 px-3 flex items-center justify-center text-xs font-black text-emerald-600 dark:text-emerald-300">
+                                      0 (Imbatido)
+                                    </div>
+                                  )}
+                                </div>
+
+                                {/* Minutos Jugados */}
+                                <div>
+                                  <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 dark:text-blue-200/75 mb-1.5 pl-1">
+                                    Min. Jugados
+                                  </label>
+                                  <div className="flex items-center h-11 bg-white dark:bg-slate-900/75 border border-slate-200/90 dark:border-white/15 focus-within:border-[#272E61] dark:focus-within:border-sky-400 rounded-xl px-3">
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      placeholder="0"
+                                      value={match.minutes}
+                                      onChange={(e) => updateMatch(match.id, 'minutes', e.target.value)}
+                                      className="w-full bg-transparent text-sm font-black text-[#272E61] dark:text-white placeholder-slate-400 outline-none tabular-nums"
+                                    />
+                                    <span className="text-[10px] font-black uppercase text-slate-400 dark:text-sky-300 ml-1">min</span>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={addMatch}
+                      className="w-full mt-4 py-4 rounded-[1.5rem] border-2 border-dashed border-[#272E61]/25 dark:border-sky-400/30 bg-[#272E61]/[0.03] hover:bg-[#272E61]/[0.08] dark:bg-white/[0.04] dark:hover:bg-white/[0.09] text-[#272E61] dark:text-sky-300 font-black uppercase tracking-widest text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+                    >
+                      <Plus size={16} /> Añadir Partido al Torneo
+                    </button>
                   </div>
 
                   <div>
