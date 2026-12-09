@@ -11639,10 +11639,10 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                             {/* Sub-cabecera visionOS del Partido */}
                             <div className="px-5 py-2.5 bg-[#272E61]/[0.04] dark:bg-white/[0.06] border-b border-slate-200/80 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
                               <div className="flex items-center gap-2.5">
-                                <span className="px-2.5 py-0.5 rounded-full bg-[#272E61] dark:bg-sky-500 text-white text-[9px] font-black uppercase tracking-widest">
+                                <span className="px-2.5 py-0.5 rounded-full bg-sky-500/25 border border-sky-300/40 text-sky-200 text-[9px] font-black uppercase tracking-widest">
                                   Partido {mIdx + 1}
                                 </span>
-                                <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#272E61] dark:text-sky-200">
+                                <span className="text-[11px] font-extrabold uppercase tracking-wider text-white">
                                   {match.matchday || 'Fase de Torneo'}
                                 </span>
                               </div>
@@ -11792,7 +11792,7 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 pt-2 border-t border-slate-200/70 dark:border-white/10">
                                 {/* Goles ATM */}
                                 <div>
-                                  <label className="block text-[10px] font-black uppercase tracking-widest text-[#272E61] dark:text-sky-300 mb-1.5 pl-1">
+                                  <label className="block text-[10px] font-black uppercase tracking-widest text-sky-300 mb-1.5 pl-1">
                                     Goles ATM
                                   </label>
                                   <select
