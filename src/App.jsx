@@ -2004,11 +2004,14 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     const st = computeGkFullTrimestralStats(gk, matches);
     const radarB64 = generateRadarChartBase64(gk.skills, gk.name, gk.initialSkills);
     const formValInit = Number(parseFloat(gk.form || 5.0)).toFixed(1);
-    const [photoB64, coverCardB64, atmShieldB64, iCalendar] = await Promise.all([
+    const [photoB64, coverCardB64, atmShieldB64, iCalendar, qrCodeB64] = await Promise.all([
       loadGkPhotoBase64(gk.photoUrl, gk.name, false),
       generateCoverPortraitCardB64(gk.photoUrl, gk.name, "FORMA", `${formValInit}/10`, 140, 146),
       safeImgLoad(ESCUDO_ATM_URL),
-      loadIconB64('calendar', '#272E61')
+      loadIconB64('calendar', '#272E61'),
+      informe?.id
+        ? safeImgLoad(`https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(`${window.location.origin}${window.location.pathname}?view=informe&id=${informe.id}`)}&color=272E61&margin=1`)
+        : Promise.resolve(null)
     ]);
 
     const W = 210, H = 297;
@@ -2136,6 +2139,17 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     // Retrato editorial redondeado con Píldora Flotante visionOS integrada
     if (coverCardB64) {
       doc.addImage(coverCardB64, 'PNG', 35, 42, 140, 146);
+    }
+
+    // Placa cristal con QR Interactivo en la portada (Trimestral y Final de Temporada)
+    if (qrCodeB64) {
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(41, 158, 24, 25, 3.5, 3.5, 'F');
+      doc.addImage(qrCodeB64, 'PNG', 43, 159.5, 20, 20);
+      doc.setTextColor(...navy);
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(5.2);
+      doc.text("QR INTERACTIVO", 53, 181.6, { align: 'center' });
     }
 
     // Subtítulo Dorado 100% CENTRADO
@@ -4559,7 +4573,7 @@ function PublicReportView({ reportId, informesList = [], goalkeepers = [], rival
           )}
 
           <div className="flex flex-col sm:flex-row items-center gap-5 relative z-10">
-            {/* Retrato Redondeado Estudio con Píldora Flotante */}
+            {/* Retrato Redondeado Estudio 100% Despejado */}
             <div className="w-36 h-44 sm:w-40 sm:h-48 rounded-[1.75rem] bg-gradient-to-b from-[#33589e] via-[#223d72] to-[#152046] border-2 border-sky-300/45 shadow-2xl overflow-hidden shrink-0 relative">
               <img
                 src={gk?.photoUrl || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(gk?.name || report.gkName || 'GK')}`}
@@ -4567,25 +4581,26 @@ function PublicReportView({ reportId, informesList = [], goalkeepers = [], rival
                 className="w-full h-full object-cover"
                 style={{ objectPosition: 'center 14%' }}
               />
-              <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#152046] to-transparent" />
-
-              {/* Píldora Flotante visionOS */}
-              <div className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-[#131d42]/90 backdrop-blur-md border border-white/30 flex items-center gap-1.5 shadow-lg">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
-                <span className="text-[9px] font-black uppercase tracking-wider text-sky-200">
-                  {report.tipo === 'partido' ? 'NOTA' : 'FORMA'}
-                </span>
-                <span className="text-xs font-black italic text-white tabular-nums">
-                  {report.tipo === 'partido' ? `${report.nota || '-'}/10` : `${formVal}`}
-                </span>
-              </div>
+              <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#152046]/90 to-transparent" />
             </div>
 
-            {/* Datos Oficiales del Portero */}
+            {/* Datos Oficiales del Portero + Píldora FORMA fuera de la foto */}
             <div className="flex-1 text-center sm:text-left min-w-0">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-[9px] font-black uppercase tracking-[0.2em] text-amber-300 mb-2">
-                <Trophy size={11} /> {report.titulo || typeLabels[report.tipo] || 'Informe Oficial'}
-              </span>
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mb-2.5">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-[9px] font-black uppercase tracking-[0.18em] text-amber-300">
+                  <Trophy size={11} /> {report.titulo || typeLabels[report.tipo] || 'Informe Oficial'}
+                </span>
+
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#131d42]/90 border border-sky-300/35 shadow-md">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+                  <span className="text-[9px] font-black uppercase tracking-wider text-sky-200">
+                    {report.tipo === 'partido' ? 'NOTA' : 'FORMA'}
+                  </span>
+                  <span className="text-xs font-black italic text-white tabular-nums">
+                    {report.tipo === 'partido' ? `${report.nota || '-'}/10` : `${formVal}/10`}
+                  </span>
+                </span>
+              </div>
 
               <h1 className="text-2xl sm:text-3xl font-black italic uppercase tracking-tight text-white leading-tight">
                 {gk?.number ? `#${gk.number} ` : ''}{gk?.name || report.gkName || 'Portero ATM'}
@@ -4750,6 +4765,26 @@ function PublicReportView({ reportId, informesList = [], goalkeepers = [], rival
                 { l: 'Organización Def.', v: report.valOrg },
                 { l: 'Comunicación', v: report.valCom }
               ].filter(x => x.v).map((it, idx) => (
+                <div key={idx} className="px-3.5 py-2.5 rounded-xl bg-black/20 border border-white/10 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-blue-100 truncate">{it.l}</span>
+                  {renderDotScale(it.v, 5)}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {(report.tipo === 'trimestral' || report.tipo === 'final') && (
+          <div className="rounded-[2rem] bg-white/10 backdrop-blur-xl border border-white/20 p-5 shadow-xl space-y-4">
+            <h3 className="text-xs font-black uppercase tracking-widest text-white flex items-center gap-2 border-b border-white/12 pb-3">
+              <Target size={15} className="text-[#FF5A4F]" /> Valoración por Áreas (1 a 5)
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {[
+                { l: 'Evolución Técnica', v: report.trimValTecnica || 4 },
+                { l: 'Madurez Táctica', v: report.trimValTactica || 4 },
+                { l: 'Condición Física', v: report.trimValFisica || 4 },
+                { l: 'Actitud y Mentalidad', v: report.trimValMental || 4 }
+              ].map((it, idx) => (
                 <div key={idx} className="px-3.5 py-2.5 rounded-xl bg-black/20 border border-white/10 flex items-center justify-between gap-2">
                   <span className="text-[11px] font-bold text-blue-100 truncate">{it.l}</span>
                   {renderDotScale(it.v, 5)}
