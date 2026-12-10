@@ -5233,6 +5233,20 @@ export default function App() {
   };
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [isQuickSearchOpen, setIsQuickSearchOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsQuickSearchOpen(prev => !prev);
+      } else if (e.key === 'Escape') {
+        setIsQuickSearchOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const theme = {
     bg: darkMode ? 'dark bg-[#182452]' : 'atm-light bg-[#f2f5fc]',
@@ -5416,38 +5430,45 @@ export default function App() {
         </div>
       )}
 
-      {/* SIDEBAR FLOTANTE CORPORATIVO ATLÉTICO DE MADRID (Desktop) */}
-      <div className="hidden md:flex p-3.5 pr-1 h-screen flex-shrink-0 no-print z-20">
-        <aside className={`${sidebarCollapsed ? 'w-[84px]' : 'w-[252px]'} h-full flex flex-col rounded-[2rem] bg-gradient-to-b from-[#2B3E8A] via-[#272E61] to-[#1D2554] text-white border border-white/20 shadow-[0_20px_50px_rgba(39,46,97,0.35)] transition-all duration-300 relative overflow-hidden`}>
-          {/* Cinta superior Rojiblanca Corporativa */}
-          <div className="h-1.5 w-full bg-gradient-to-r from-[#CB3524] via-white to-[#CB3524] opacity-90 shrink-0" />
-          {/* Brillo superior cristal */}
-          <div className="absolute top-1.5 inset-x-0 h-28 bg-gradient-to-b from-white/12 to-transparent pointer-events-none" />
+      {/* MODAL BUSCADOR RÁPIDO CTRL + K */}
+      <QuickCommandPalette
+        isOpen={isQuickSearchOpen}
+        onClose={() => setIsQuickSearchOpen(false)}
+        gks={visibleGoalkeepers}
+        rivals={visibleRivals}
+        onSelectGk={(id) => { setSelectedGkId(id); setCurrentModule('reporte_detalle'); }}
+        onNavigate={(mod) => setCurrentModule(mod)}
+      />
 
-          {/* Cabecera Logo + Botón Colapsar */}
-          <div className={`px-4 pt-5 pb-5 flex items-center ${sidebarCollapsed ? 'justify-center' : 'justify-between'} relative z-10`}>
-            <div className="flex items-center gap-3 overflow-hidden">
-              <div className="w-10 h-10 rounded-2xl bg-white p-1.5 flex items-center justify-center shrink-0 shadow-md">
-                <img src={ESCUDO_ATM_URL} alt="Atleti" className="w-full h-full object-contain" />
-              </div>
+      {/* SIDEBAR FLOTANTE PREMIUM VISION OS · ESTILO BIBLIOKEEPERS ATM (Desktop) */}
+      <div className="hidden md:flex p-3.5 pr-1.5 h-screen flex-shrink-0 no-print z-20">
+        <aside className={`${sidebarCollapsed ? 'w-[80px]' : 'w-[248px]'} h-full flex flex-col rounded-[2.15rem] bg-gradient-to-b from-[#233166] via-[#1B2654] to-[#131C40] text-white border border-white/[0.14] shadow-[0_22px_55px_rgba(12,18,46,0.45),inset_0_1px_1px_rgba(255,255,255,0.14)] transition-all duration-300 relative overflow-hidden select-none`}>
+          {/* Halo sutil superior */}
+          <div className="pointer-events-none absolute -top-12 left-1/2 -translate-x-1/2 w-52 h-32 rounded-full bg-blue-400/10 blur-2xl" />
+
+          {/* 1. CABECERA LIMPIA: ESCUDO DIRECTO + TÍTULO + BOTÓN CIRCULAR */}
+          <div className={`px-5 pt-5 pb-4 flex items-center ${sidebarCollapsed ? 'justify-center' : 'justify-between'} relative z-10`}>
+            <div className="flex items-center gap-2.5 overflow-hidden">
+              <img
+                src={ESCUDO_ATM_URL}
+                alt="Atleti"
+                className="w-8 h-8 object-contain shrink-0 drop-shadow-[0_3px_8px_rgba(0,0,0,0.35)]"
+              />
               {!sidebarCollapsed && (
-                <div className="flex flex-col leading-none">
-                  <span className="text-sm font-black italic tracking-tight text-white">
-                    PLANPARTIDO <span className="text-[#FF4D42]">ATM</span>
-                  </span>
-                  <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-blue-200/80 mt-1">
-                    Cantera · GK
-                  </span>
-                </div>
+                <span className="text-[13.5px] font-black italic tracking-tight text-white truncate">
+                  PLANPARTIDO <span className="text-[#FF4D42]">ATM</span>
+                </span>
               )}
             </div>
+
             {!sidebarCollapsed && (
               <button
+                type="button"
                 onClick={() => setSidebarCollapsed(true)}
-                className="w-7 h-7 rounded-full bg-white/12 hover:bg-white/25 border border-white/15 flex items-center justify-center text-white/80 hover:text-white transition-all shrink-0"
+                className="w-7 h-7 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.12] flex items-center justify-center text-blue-200/80 hover:text-white transition-all shrink-0 cursor-pointer"
                 title="Contraer menú"
               >
-                <ArrowLeft size={13} />
+                <ChevronRight size={13} className="rotate-180" />
               </button>
             )}
           </div>
@@ -5455,61 +5476,118 @@ export default function App() {
           {sidebarCollapsed && (
             <div className="flex justify-center pb-3 relative z-10">
               <button
+                type="button"
                 onClick={() => setSidebarCollapsed(false)}
-                className="w-8 h-8 rounded-full bg-white/12 hover:bg-white/25 border border-white/15 flex items-center justify-center text-white/80 hover:text-white transition-all"
+                className="w-7 h-7 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.12] flex items-center justify-center text-blue-200/80 hover:text-white transition-all cursor-pointer"
                 title="Expandir menú"
               >
-                <ChevronRight size={15} />
+                <ChevronRight size={13} />
               </button>
             </div>
           )}
 
-          {/* Separador sutil */}
-          <div className="mx-4 h-px bg-white/15 mb-3" />
+          {/* Divisor fino de cabecera */}
+          <div className="h-px w-full bg-white/[0.08]" />
 
-          {/* Navegación */}
-          <nav className="flex-1 px-3 py-1 flex flex-col gap-1.5 overflow-y-auto custom-scrollbar relative z-10">
-            <SidebarItem collapsed={sidebarCollapsed} icon={<Home/>} label="Inicio" active={currentModule === 'inicio'} onClick={() => setCurrentModule('inicio')} />
-            <SidebarItem collapsed={sidebarCollapsed} icon={<User/>} label="Porteros" active={currentModule === 'porteros' || currentModule === 'reporte_detalle'} onClick={() => setCurrentModule('porteros')} />
-            <SidebarItem collapsed={sidebarCollapsed} icon={<CalendarDays/>} label="Partidos" active={currentModule === 'partidos'} onClick={() => setCurrentModule('partidos')} />
-            {role !== 'staff' && <SidebarItem collapsed={sidebarCollapsed} icon={<Swords/>} label="Rivales" active={currentModule === 'rivales'} onClick={() => setCurrentModule('rivales')} />}
-            <SidebarItem collapsed={sidebarCollapsed} icon={<GitCompare/>} label="Comparador" active={currentModule === 'comparador'} onClick={() => setCurrentModule('comparador')} />
-            <SidebarItem collapsed={sidebarCollapsed} icon={<FileText/>} label="Informes" active={currentModule === 'informes'} onClick={() => setCurrentModule('informes')} />
-            {role !== 'staff' && <SidebarItem collapsed={sidebarCollapsed} icon={<Settings/>} label="Ajustes" active={currentModule === 'ajustes'} onClick={() => setCurrentModule('ajustes')} />}
+          {/* 2. BARRA DE BÚSQUEDA RÁPIDA (CTRL K) */}
+          <div className="px-3.5 pt-3.5 pb-2 relative z-10">
+            <button
+              type="button"
+              onClick={() => setIsQuickSearchOpen(true)}
+              title="Búsqueda rápida (Ctrl + K)"
+              className={`w-full flex items-center ${
+                sidebarCollapsed ? 'justify-center py-2.5 px-0' : 'justify-between px-3.5 py-2.5'
+              } rounded-2xl bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.10] text-[#97ABD4] hover:text-white transition-all cursor-pointer`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Search size={14} strokeWidth={2} className="shrink-0 text-[#889EC9]" />
+                {!sidebarCollapsed && (
+                  <span className="text-[12px] font-semibold text-blue-100/80 truncate">Buscar...</span>
+                )}
+              </div>
+              {!sidebarCollapsed && (
+                <span className="px-2 py-0.5 rounded-md bg-white/[0.07] border border-white/[0.10] text-[9px] font-extrabold tracking-wider text-blue-200/80 shrink-0">
+                  CTRL K
+                </span>
+              )}
+            </button>
+          </div>
+
+          {/* 3. NAVEGACIÓN AGRUPADA CON SEPARADORES FINOS */}
+          <nav className="flex-1 px-3.5 py-2 flex flex-col gap-1 overflow-y-auto custom-scrollbar relative z-10">
+            {/* Bloque 1: Día a día y Competición */}
+            <SidebarNavBtn collapsed={sidebarCollapsed} icon={<Home />} label="Inicio" active={currentModule === 'inicio'} onClick={() => setCurrentModule('inicio')} />
+            <SidebarNavBtn collapsed={sidebarCollapsed} icon={<Shield />} label="Porteros" active={currentModule === 'porteros' || currentModule === 'reporte_detalle'} onClick={() => setCurrentModule('porteros')} />
+            <SidebarNavBtn collapsed={sidebarCollapsed} icon={<CalendarDays />} label="Partidos" active={currentModule === 'partidos'} onClick={() => setCurrentModule('partidos')} />
+            {role !== 'staff' && (
+              <SidebarNavBtn collapsed={sidebarCollapsed} icon={<Swords />} label="Rivales" active={currentModule === 'rivales'} onClick={() => setCurrentModule('rivales')} />
+            )}
+
+            {/* Separador de sección */}
+            <div className="my-2.5 mx-2 h-px bg-white/[0.08]" />
+
+            {/* Bloque 2: Laboratorio e Informes */}
+            <SidebarNavBtn collapsed={sidebarCollapsed} icon={<Activity />} label="Comparador" active={currentModule === 'comparador'} onClick={() => setCurrentModule('comparador')} />
+            <SidebarNavBtn collapsed={sidebarCollapsed} icon={<FileText />} label="Informes" active={currentModule === 'informes'} onClick={() => setCurrentModule('informes')} />
+
+            {/* Separador de sección + Bloque 3: Sistema */}
+            {role !== 'staff' && (
+              <>
+                <div className="my-2.5 mx-2 h-px bg-white/[0.08]" />
+                <SidebarNavBtn collapsed={sidebarCollapsed} icon={<Settings />} label="Ajustes" active={currentModule === 'ajustes'} onClick={() => setCurrentModule('ajustes')} />
+              </>
+            )}
           </nav>
 
-          {/* Footer Perfil Usuario */}
-          <div className="p-3 mt-auto relative z-10">
-            <div className={`p-2.5 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-md flex items-center ${sidebarCollapsed ? 'flex-col gap-2' : 'justify-between gap-2'}`}>
+          {/* 4. TARJETA INFERIOR DE PERFIL ESTILO BIBLIOKEEPERS */}
+          <div className="p-3.5 mt-auto relative z-10">
+            <div className={`px-3 py-2.5 rounded-[1.35rem] bg-white/[0.05] hover:bg-white/[0.08] border border-white/[0.11] backdrop-blur-md flex items-center transition-colors ${sidebarCollapsed ? 'flex-col gap-2.5 px-2' : 'justify-between gap-2.5'}`}>
               <div
-                className={`flex items-center gap-2.5 overflow-hidden ${role !== 'staff' ? 'cursor-pointer' : ''}`}
+                className={`flex items-center gap-3 overflow-hidden min-w-0 ${role !== 'staff' ? 'cursor-pointer' : ''}`}
                 onClick={() => role !== 'staff' && setCurrentModule('ajustes')}
-                title={role !== 'staff' ? "Ir a ajustes" : "Perfil"}
+                title={role !== 'staff' ? "Editar perfil y ajustes" : "Perfil"}
               >
-                <div className="w-9 h-9 rounded-full bg-white flex items-center justify-center text-[#272E61] font-black overflow-hidden shrink-0 ring-2 ring-white/35">
-                  {currentUserData.photoUrl ? (
-                    <img src={currentUserData.photoUrl} className="w-full h-full object-cover" style={{ objectPosition: `center ${currentUserData.photoOffsetY ?? 50}%` }} alt=""/>
-                  ) : (
-                    currentUserData.name ? currentUserData.name.split(' ').map(n=>n[0]).join('').substring(0,2).toUpperCase() : (role === 'admin' ? 'AD' : 'EN')
+                <div className="relative shrink-0">
+                  <div className="w-9 h-9 rounded-full bg-white flex items-center justify-center text-[#272E61] text-xs font-black overflow-hidden ring-2 ring-white/25">
+                    {currentUserData.photoUrl ? (
+                      <img
+                        src={currentUserData.photoUrl}
+                        className="w-full h-full object-cover"
+                        style={{ objectPosition: `center ${currentUserData.photoOffsetY ?? 50}%` }}
+                        alt=""
+                      />
+                    ) : (
+                      currentUserData.name
+                        ? currentUserData.name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase()
+                        : (role === 'admin' ? 'AD' : 'EN')
+                    )}
+                  </div>
+                  {role !== 'staff' && (
+                    <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#1C2858] border border-white/25 flex items-center justify-center text-sky-300 shadow">
+                      <Settings size={9} />
+                    </span>
                   )}
                 </div>
+
                 {!sidebarCollapsed && (
-                  <div className="flex flex-col truncate">
-                    <span className="text-xs font-bold text-white truncate leading-tight">
+                  <div className="flex flex-col min-w-0">
+                    <span className="text-[12.5px] font-extrabold text-white truncate leading-tight">
                       {currentUserData.name || 'Entrenador'}
                     </span>
-                    <span className="text-[9px] font-bold uppercase tracking-widest text-sky-200">
-                      {role === 'admin' ? 'ADMIN' : role === 'staff' ? 'STAFF' : 'COACH'}
+                    <span className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-[#7DA4E0] mt-0.5">
+                      {role === 'admin' ? 'ADMINISTRADOR' : role === 'staff' ? 'STAFF TÉCNICO' : 'ENTRENADOR'}
                     </span>
                   </div>
                 )}
               </div>
+
               <button
+                type="button"
                 onClick={handleLogout}
-                className="text-blue-200 hover:text-white p-2 rounded-xl hover:bg-[#CB3524] transition-colors shrink-0"
+                className="text-[#8EA4D2] hover:text-white p-1.5 rounded-xl hover:bg-[#CB3524]/90 transition-colors shrink-0 cursor-pointer"
                 title="Cerrar sesión"
               >
-                <LogOut size={16}/>
+                <LogOut size={15} />
               </button>
             </div>
           </div>
@@ -5845,6 +5923,169 @@ const SkeletonCard = () => (
 const SkeletonMatch = () => (
   <div className="animate-pulse rounded-[3rem] border border-slate-200 dark:border-slate-700 bg-slate-200 dark:bg-slate-800/50 h-72 w-full"></div>
 );
+
+// Ítem Premium de Barra Lateral (Estilo BiblioKeepers ATM con acento rojo lateral y tipografía 13px)
+const SidebarNavBtn = ({ collapsed, icon, label, active, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    title={collapsed ? label : undefined}
+    className={`group relative w-full flex items-center ${
+      collapsed ? 'justify-center px-0 py-2.5' : 'gap-3.5 px-4 py-2.5'
+    } rounded-2xl transition-all duration-200 cursor-pointer ${
+      active
+        ? 'bg-gradient-to-r from-white/[0.15] to-white/[0.07] text-white border border-white/15 shadow-[inset_0_1px_1px_rgba(255,255,255,0.18),0_6px_18px_rgba(8,13,34,0.28)]'
+        : 'text-[#97ABD4] hover:text-white hover:bg-white/[0.05] border border-transparent'
+    }`}
+  >
+    {/* Acento vertical rojo brillante a la izquierda cuando está activo */}
+    {active && (
+      <span className="absolute left-0 top-1/2 -translate-y-1/2 w-[3.5px] h-6 rounded-r-full bg-[#FF4D42] shadow-[0_0_10px_#FF4D42]" />
+    )}
+
+    <span className={`shrink-0 transition-colors ${active ? 'text-[#FF5A4F]' : 'text-[#7F95C4] group-hover:text-blue-100'}`}>
+      {React.cloneElement(icon, {
+        size: 17,
+        strokeWidth: active ? 2.2 : 1.75
+      })}
+    </span>
+
+    {!collapsed && (
+      <span className={`text-[13px] tracking-[-0.01em] truncate ${active ? 'font-extrabold text-white' : 'font-medium'}`}>
+        {label}
+      </span>
+    )}
+  </button>
+);
+
+// Modal Buscador Rápido (Ctrl + K) integrado en la Barra Lateral
+const QuickCommandPalette = ({ isOpen, onClose, gks = [], rivals = [], onSelectGk, onNavigate }) => {
+  const [q, setQ] = useState('');
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setQ('');
+      setTimeout(() => inputRef.current?.focus(), 40);
+    }
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+  const term = q.trim().toLowerCase();
+
+  const sections = [
+    { id: 'inicio', label: 'Ir a Inicio · Matchday' },
+    { id: 'porteros', label: 'Ir a Plantilla de Porteros' },
+    { id: 'partidos', label: 'Ir a Calendario de Partidos' },
+    { id: 'rivales', label: 'Ir a Directorio de Clubes Rivales' },
+    { id: 'comparador', label: 'Ir a Comparador de Rendimiento' },
+    { id: 'informes', label: 'Ir a Centro de Informes PDF' },
+    { id: 'ajustes', label: 'Ir a Ajustes y Perfil' }
+  ].filter(s => !term || s.label.toLowerCase().includes(term));
+
+  const matchedGks = gks.filter(g => !term || `${g.name} ${g.team || ''}`.toLowerCase().includes(term)).slice(0, 5);
+  const matchedRivals = term ? rivals.filter(r => (r.name || '').toLowerCase().includes(term)).slice(0, 4) : [];
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-[9998] bg-[#0a1026]/70 backdrop-blur-md flex items-start justify-center pt-20 p-4 no-print animate-in fade-in duration-150"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-lg rounded-[1.75rem] bg-gradient-to-b from-[#1E2B5E] to-[#141D42] text-white border border-white/20 shadow-[0_25px_70px_rgba(5,10,28,0.65)] overflow-hidden"
+      >
+        <div className="px-4 py-3.5 border-b border-white/12 flex items-center gap-3">
+          <Search size={17} className="text-sky-300 shrink-0" />
+          <input
+            ref={inputRef}
+            type="text"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Buscar portero, categoría, club rival o módulo..."
+            className="w-full bg-transparent text-sm font-semibold text-white placeholder-blue-200/50 outline-none"
+          />
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-2 py-0.5 rounded-md bg-white/10 border border-white/15 text-[10px] font-black text-blue-200 hover:text-white cursor-pointer"
+          >
+            ESC
+          </button>
+        </div>
+
+        <div className="max-h-80 overflow-y-auto p-2.5 space-y-3 custom-scrollbar">
+          {matchedGks.length > 0 && (
+            <div>
+              <span className="block px-3 py-1 text-[9px] font-black uppercase tracking-[0.2em] text-sky-300/80">
+                Porteros
+              </span>
+              {matchedGks.map(g => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => { onSelectGk(g.id); onClose(); }}
+                  className="w-full px-3 py-2 rounded-xl hover:bg-white/10 flex items-center justify-between text-left transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <img
+                      src={g.photoUrl || `https://api.dicebear.com/7.x/avataaars/svg?seed=${g.name}`}
+                      alt=""
+                      className="w-7 h-7 rounded-lg object-cover bg-slate-800 shrink-0"
+                      style={{ objectPosition: 'center 15%' }}
+                    />
+                    <span className="text-[13px] font-bold text-white truncate">{g.name}</span>
+                  </div>
+                  <span className="text-[10px] font-bold text-blue-200/75 shrink-0">{g.team}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {matchedRivals.length > 0 && (
+            <div>
+              <span className="block px-3 py-1 text-[9px] font-black uppercase tracking-[0.2em] text-rose-300/80">
+                Clubes Rivales
+              </span>
+              {matchedRivals.map(r => (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => { onNavigate('rivales'); onClose(); }}
+                  className="w-full px-3 py-2 rounded-xl hover:bg-white/10 flex items-center gap-2.5 text-left transition-colors cursor-pointer"
+                >
+                  <div className="w-6 h-6 rounded-md bg-white p-0.5 flex items-center justify-center shrink-0">
+                    {r.shieldUrl ? <img src={r.shieldUrl} alt="" className="w-full h-full object-contain" /> : <Swords size={12} className="text-slate-600" />}
+                  </div>
+                  <span className="text-[13px] font-medium text-blue-100 truncate">{r.name}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {sections.length > 0 && (
+            <div>
+              <span className="block px-3 py-1 text-[9px] font-black uppercase tracking-[0.2em] text-blue-200/60">
+                Módulos
+              </span>
+              {sections.map(s => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => { onNavigate(s.id); onClose(); }}
+                  className="w-full px-3 py-2 rounded-xl hover:bg-white/10 flex items-center justify-between text-left text-[13px] font-medium text-blue-100 hover:text-white transition-colors cursor-pointer"
+                >
+                  <span>{s.label}</span>
+                  <ChevronRight size={14} className="text-blue-200/50" />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
 
 const BottomNavItem = ({ icon, label, active, onClick }) => (
   <button onClick={onClick} className={`flex flex-col items-center justify-center w-full h-full gap-1 transition-colors ${active ? 'text-red-500' : 'text-slate-400 hover:text-slate-300'}`}>
