@@ -1612,9 +1612,19 @@ const exportarPDFVectorial = async (gk, matches, rivals, activeSeason, showNotif
         doc.text(hasRes ? `${m.goalsMyTeam}-${m.goalsRival}` : 'Pend.', 160, tY + 2.2, { align: 'center' });
 
         let condText = '-';
-        if (m.gkStarter && m.gkStarter[gk.id] !== undefined) {
-          const isTitular = m.gkStarter[gk.id] === true || String(m.gkStarter[gk.id]) === 'true';
-          condText = isTitular ? 'TIT' : 'SUP';
+        const rawStarter = m.gkStarter?.[gk.id];
+        const isTitular = rawStarter === true || String(rawStarter) === 'true';
+        const isExplicitSub = rawStarter === false || String(rawStarter) === 'false';
+        const otherIsTitular = Object.entries(m.gkStarter || {}).some(
+          ([id, val]) => id !== gk.id && (val === true || String(val) === 'true')
+        );
+        const matchAlreadyPlayed = isMatchPlayed(m) || hasRes || !isNaN(parseInt(m.gkMinutes?.[gk.id]));
+        const soloConvocadoPlayed = !otherIsTitular && !isExplicitSub && (m.goalkeeperIds || []).length === 1 && parseInt(m.gkMinutes?.[gk.id]) > 0;
+
+        if (isTitular || soloConvocadoPlayed) {
+          condText = 'TIT';
+        } else if (isExplicitSub || otherIsTitular || matchAlreadyPlayed) {
+          condText = 'SUP';
         }
         if (condText === 'TIT') doc.setTextColor(16, 185, 129);
         else if (condText === 'SUP') doc.setTextColor(249, 115, 22);
@@ -2662,9 +2672,19 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
         doc.text(hasRes ? `${m.goalsMyTeam}-${m.goalsRival}` : 'Pend.', 160, tY + 2.2, { align: 'center' });
 
         let condText = '-';
-        if (m.gkStarter && m.gkStarter[gk.id] !== undefined) {
-          const isTitular = m.gkStarter[gk.id] === true || String(m.gkStarter[gk.id]) === 'true';
-          condText = isTitular ? 'TIT' : 'SUP';
+        const rawStarter = m.gkStarter?.[gk.id];
+        const isTitular = rawStarter === true || String(rawStarter) === 'true';
+        const isExplicitSub = rawStarter === false || String(rawStarter) === 'false';
+        const otherIsTitular = Object.entries(m.gkStarter || {}).some(
+          ([id, val]) => id !== gk.id && (val === true || String(val) === 'true')
+        );
+        const matchAlreadyPlayed = isMatchPlayed(m) || hasRes || !isNaN(parseInt(m.gkMinutes?.[gk.id]));
+        const soloConvocadoPlayed = !otherIsTitular && !isExplicitSub && (m.goalkeeperIds || []).length === 1 && parseInt(m.gkMinutes?.[gk.id]) > 0;
+
+        if (isTitular || soloConvocadoPlayed) {
+          condText = 'TIT';
+        } else if (isExplicitSub || otherIsTitular || matchAlreadyPlayed) {
+          condText = 'SUP';
         }
         if (condText === 'TIT') doc.setTextColor(16, 185, 129);
         else if (condText === 'SUP') doc.setTextColor(249, 115, 22);
