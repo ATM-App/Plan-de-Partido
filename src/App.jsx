@@ -1394,35 +1394,69 @@ const exportarPDFVectorial = async (gk, matches, rivals, activeSeason, showNotif
     doc.text("DESGLOSE DE ATRIBUTOS", 132, radarBoxY + 8.5);
     doc.line(132, radarBoxY + 11, 190, radarBoxY + 11);
 
-    const skillsArr = (Array.isArray(gk.skills) && gk.skills.length > 0) ? gk.skills : DUMMY_GOALKEEPER.skills;
-    let skY = radarBoxY + 18.5;
-    skillsArr.slice(0, 5).forEach((sk) => {
+    const skillsArr = ((Array.isArray(gk.skills) && gk.skills.length > 0) ? gk.skills : DUMMY_GOALKEEPER.skills).slice(0, 8);
+    const hasInitPdf = Array.isArray(gk.initialSkills) && gk.initialSkills.length > 0;
+    const totalSk = skillsArr.length;
+    const stepSkY = totalSk <= 5 ? 12.2 : (62 / totalSk);
+    const barH = totalSk <= 6 ? 2.9 : 2.2;
+    const fontSk = totalSk <= 6 ? 7.6 : 6.8;
+    let skY = radarBoxY + (totalSk <= 5 ? 18.5 : 16.5);
+    let sumInit = 0, countInit = 0;
+
+    skillsArr.forEach((sk, idx) => {
       const val = Math.max(0, Math.min(100, Number(sk.A) || 0));
+      const initVal = hasInitPdf ? resolveInitialSkillValue(sk, idx, gk.initialSkills) : null;
+      if (initVal !== null) { sumInit += initVal; countInit += 1; }
+      const diff = initVal !== null ? (val - initVal) : 0;
+
       doc.setTextColor(...textDark);
       doc.setFont("Roboto", "bold");
-      doc.setFontSize(8);
-      doc.text(String(sk.subject || '').toUpperCase(), 132, skY);
-      doc.setTextColor(...royal);
-      doc.setFont("Roboto", "bolditalic");
-      doc.text(`${val}/100`, 190, skY, { align: 'right' });
+      doc.setFontSize(fontSk);
+      const cleanSubj = doc.splitTextToSize(String(sk.subject || '').toUpperCase(), 35)[0] || '';
+      doc.text(cleanSubj, 132, skY);
+
+      if (initVal !== null && diff !== 0) {
+        doc.setTextColor(diff > 0 ? 16 : 203, diff > 0 ? 185 : 53, diff > 0 ? 129 : 36);
+        doc.setFont("Roboto", "bolditalic");
+        doc.setFontSize(fontSk - 0.3);
+        doc.text(`${initVal} → ${val} (${diff > 0 ? `+${diff}` : diff})`, 190, skY, { align: 'right' });
+      } else {
+        doc.setTextColor(...royal);
+        doc.setFont("Roboto", "bolditalic");
+        doc.setFontSize(fontSk);
+        doc.text(`${val}/100`, 190, skY, { align: 'right' });
+      }
+
       doc.setFillColor(226, 232, 240);
-      doc.roundedRect(132, skY + 2, 58, 3.2, 1.5, 1.5, 'F');
+      doc.roundedRect(132, skY + 1.5, 58, barH, 1.1, 1.1, 'F');
       if (val > 0) {
         doc.setFillColor(val >= 80 ? 16 : 39, val >= 80 ? 185 : 46, val >= 80 ? 129 : 97);
-        doc.roundedRect(132, skY + 2, (58 * val) / 100, 3.2, 1.5, 1.5, 'F');
+        doc.roundedRect(132, skY + 1.5, (58 * val) / 100, barH, 1.1, 1.1, 'F');
       }
-      skY += 12.2;
+      // Marcador vertical ámbar indicando dónde estaba en la Foto Inicial
+      if (initVal !== null && initVal > 0 && initVal !== val) {
+        const markerX = 132 + (58 * initVal) / 100;
+        doc.setFillColor(245, 158, 11);
+        doc.rect(markerX - 0.45, skY + 1.0, 0.9, barH + 1.0, 'F');
+      }
+      skY += stepSkY;
     });
 
     doc.setDrawColor(...borderSoft);
     doc.line(132, radarBoxY + 81.5, 190, radarBoxY + 81.5);
     const avgSkill = Math.round(skillsArr.reduce((acc, s) => acc + (Number(s.A) || 0), 0) / (skillsArr.length || 1));
+    const avgInit = countInit > 0 ? Math.round(sumInit / countInit) : null;
+    const avgDiff = avgInit !== null ? (avgSkill - avgInit) : 0;
+
     doc.setFillColor(...navy);
     doc.roundedRect(132, radarBoxY + 85.5, 58, 11, 3, 3, 'F');
     doc.setTextColor(255, 255, 255);
     doc.setFont("Roboto", "bold");
-    doc.setFontSize(8);
-    doc.text(`MEDIA TÉCNICA GLOBAL: ${avgSkill}/100`, 161, radarBoxY + 92.3, { align: 'center' });
+    doc.setFontSize(7.4);
+    const mediaTxt = (avgInit !== null && avgDiff !== 0)
+      ? `MEDIA: ${avgInit} → ${avgSkill}/100 (${avgDiff > 0 ? `+${avgDiff}` : avgDiff})`
+      : `MEDIA TÉCNICA GLOBAL: ${avgSkill}/100`;
+    doc.text(mediaTxt, 161, radarBoxY + 92.3, { align: 'center' });
 
     // =========================================================
     // PÁGINA 3: PLAN DE PARTIDO INDIVIDUAL & DECISIÓN TÉCNICA
@@ -1620,29 +1654,45 @@ const exportarPDFVectorial = async (gk, matches, rivals, activeSeason, showNotif
 // ==========================================
 // GENERADOR DE PDF MAESTRO (VERSIÓN ÉLITE ESTRUCTURADA - CORRECCIÓN LOGO Y MEDALLA VECTORIAL)
 // ==========================================
-// Generador en alta definición del Gráfico de Telaraña (Radar) para el PDF Trimestral
-const generateRadarChartBase64 = (skills = [], gkName = '') => {
-  const list = (Array.isArray(skills) && skills.length >= 3) ? skills : DUMMY_GOALKEEPER.skills;
+// Helper para emparejar cada atributo actual con su valor en la Foto Inicial
+const resolveInitialSkillValue = (skillObj, idx, initialSkills = []) => {
+  if (!Array.isArray(initialSkills) || initialSkills.length === 0) return null;
+  const norm = (str) => String(str || '').trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const target = norm(skillObj?.subject);
+  const byName = target ? initialSkills.find(s => norm(s?.subject) === target) : null;
+  if (byName && byName.A !== undefined) return Math.max(0, Math.min(100, Number(byName.A) || 0));
+  if (initialSkills[idx] && initialSkills[idx].A !== undefined) {
+    return Math.max(0, Math.min(100, Number(initialSkills[idx].A) || 0));
+  }
+  return null;
+};
+
+// Generador en alta definición del Gráfico de Telaraña Evolutivo (Foto Inicial vs. Actual)
+const generateRadarChartBase64 = (skills = [], gkName = '', initialSkills = null) => {
+  const list = ((Array.isArray(skills) && skills.length >= 3) ? skills : DUMMY_GOALKEEPER.skills).slice(0, 8);
+  const hasInit = Array.isArray(initialSkills) && initialSkills.length > 0;
+
   const canvas = document.createElement('canvas');
-  const W = 760, H = 620;
+  const W = 760, H = 640;
   canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext('2d');
 
   const cx = W / 2;
-  const cy = H / 2 + 12;
-  const maxR = 195;
+  const cy = hasInit ? (H / 2 + 24) : (H / 2 + 10);
+  const maxR = hasInit ? 182 : 195;
   const n = list.length;
   const fontStack = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 
   // Fondo cristal azul corporativo ATM
+  ctx.save();
+  traceRoundedRect(ctx, 0, 0, W, H, 36);
   const bgGrad = ctx.createLinearGradient(0, 0, W, H);
   bgGrad.addColorStop(0, '#2E428E');
   bgGrad.addColorStop(0.55, '#272E61');
   bgGrad.addColorStop(1, '#1B234E');
   ctx.fillStyle = bgGrad;
-  ctx.beginPath();
-  ctx.roundRect ? ctx.roundRect(0, 0, W, H, 36) : ctx.rect(0, 0, W, H);
   ctx.fill();
+  ctx.clip();
 
   // Halo central sutil
   const glow = ctx.createRadialGradient(cx, cy, 15, cx, cy, 240);
@@ -1650,6 +1700,49 @@ const generateRadarChartBase64 = (skills = [], gkName = '') => {
   glow.addColorStop(1, 'rgba(56, 189, 248, 0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, W, H);
+
+  // Leyenda Superior Evolutiva (Foto Inicial vs Actual)
+  if (hasInit) {
+    traceRoundedRect(ctx, 130, 18, W - 260, 42, 21);
+    ctx.fillStyle = 'rgba(15, 23, 52, 0.55)';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+    ctx.stroke();
+
+    // Muestra línea punteada ámbar (Inicio)
+    ctx.save();
+    ctx.setLineDash([7, 5]);
+    ctx.strokeStyle = '#FBBF24';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(168, 39);
+    ctx.lineTo(204, 39);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = '#FDE68A';
+    ctx.font = `800 15px ${fontStack}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('FOTO INICIAL', 214, 40);
+
+    // Muestra línea sólida azul cielo (Actual)
+    ctx.strokeStyle = '#38BDF8';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(410, 39);
+    ctx.lineTo(446, 39);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(428, 39, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+
+    ctx.fillStyle = '#7DD3FC';
+    ctx.font = `900 15px ${fontStack}`;
+    ctx.fillText('PERFIL ACTUAL', 456, 40);
+  }
 
   // Niveles concéntricos de la telaraña (25%, 50%, 75%, 100%)
   [0.25, 0.5, 0.75, 1].forEach((lvl, idx) => {
@@ -1677,33 +1770,64 @@ const generateRadarChartBase64 = (skills = [], gkName = '') => {
     ctx.stroke();
   }
 
-  // Polígono de datos del portero
+  // Calcular coordenadas de ambos polígonos
   const pts = list.map((s, i) => {
     const ang = -Math.PI / 2 + (2 * Math.PI * i) / n;
-    const val = Math.max(10, Math.min(100, Number(s.A) || 50)) / 100;
+    const score = Math.max(0, Math.min(100, Number(s.A) || 0));
+    const initScore = hasInit ? resolveInitialSkillValue(s, i, initialSkills) : null;
+    const val = Math.max(10, score) / 100;
+    const initVal = initScore !== null ? Math.max(10, initScore) / 100 : val;
+
     return {
       x: cx + maxR * val * Math.cos(ang),
       y: cy + maxR * val * Math.sin(ang),
-      labelX: cx + (maxR + 48) * Math.cos(ang),
-      labelY: cy + (maxR + 38) * Math.sin(ang),
+      ix: cx + maxR * initVal * Math.cos(ang),
+      iy: cy + maxR * initVal * Math.sin(ang),
+      labelX: cx + (maxR + 54) * Math.cos(ang),
+      labelY: cy + (maxR + 40) * Math.sin(ang),
       subject: String(s.subject || '').toUpperCase(),
-      score: Number(s.A) || 0
+      score,
+      initScore,
+      diff: initScore !== null ? (score - initScore) : 0
     };
   });
 
+  // 1. Dibujar Polígono de FOTO INICIAL (debajo, punteado ámbar)
+  if (hasInit) {
+    ctx.save();
+    ctx.beginPath();
+    pts.forEach((p, i) => { if (i === 0) ctx.moveTo(p.ix, p.iy); else ctx.lineTo(p.ix, p.iy); });
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.14)';
+    ctx.fill();
+    ctx.setLineDash([10, 7]);
+    ctx.strokeStyle = '#FBBF24';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.restore();
+
+    pts.forEach((p) => {
+      ctx.beginPath();
+      ctx.arc(p.ix, p.iy, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#FBBF24';
+      ctx.fill();
+    });
+  }
+
+  // 2. Dibujar Polígono ACTUAL (encima, relleno brillante)
   ctx.beginPath();
   pts.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
   ctx.closePath();
   const polyGrad = ctx.createLinearGradient(cx - maxR, cy - maxR, cx + maxR, cy + maxR);
   polyGrad.addColorStop(0, 'rgba(56, 189, 248, 0.48)');
-  polyGrad.addColorStop(1, 'rgba(203, 53, 36, 0.42)');
+  polyGrad.addColorStop(1, 'rgba(203, 53, 36, 0.40)');
   ctx.fillStyle = polyGrad;
   ctx.fill();
   ctx.strokeStyle = '#38BDF8';
   ctx.lineWidth = 4;
   ctx.stroke();
 
-  // Vértices brillantes y etiquetas con nota
+  // Vértices brillantes y etiquetas con diferencial (+X / -X)
   pts.forEach((p) => {
     ctx.beginPath();
     ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
@@ -1716,14 +1840,35 @@ const generateRadarChartBase64 = (skills = [], gkName = '') => {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#E2E8F0';
-    ctx.font = `800 18px ${fontStack}`;
-    ctx.fillText(p.subject, p.labelX, p.labelY - 11);
+    ctx.font = `800 17px ${fontStack}`;
+    ctx.fillText(p.subject, p.labelX, p.labelY - 12);
 
-    ctx.fillStyle = '#38BDF8';
-    ctx.font = `900 22px ${fontStack}`;
-    ctx.fillText(`${p.score}`, p.labelX, p.labelY + 13);
+    if (hasInit && p.diff !== 0) {
+      const sign = p.diff > 0 ? `+${p.diff}` : `${p.diff}`;
+      ctx.font = `900 21px ${fontStack}`;
+      const scoreTxt = `${p.score} `;
+      const wScore = ctx.measureText(scoreTxt).width;
+      ctx.font = `900 16px ${fontStack}`;
+      const diffTxt = `(${sign})`;
+      const wDiff = ctx.measureText(diffTxt).width;
+      const startX = p.labelX - (wScore + wDiff) / 2;
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#38BDF8';
+      ctx.font = `900 21px ${fontStack}`;
+      ctx.fillText(scoreTxt, startX, p.labelY + 12);
+
+      ctx.fillStyle = p.diff > 0 ? '#34D399' : '#FCA5A5';
+      ctx.font = `900 16px ${fontStack}`;
+      ctx.fillText(diffTxt, startX + wScore, p.labelY + 12);
+    } else {
+      ctx.fillStyle = '#38BDF8';
+      ctx.font = `900 21px ${fontStack}`;
+      ctx.fillText(`${p.score}`, p.labelX, p.labelY + 12);
+    }
   });
 
+  ctx.restore();
   return canvas.toDataURL('image/png');
 };
 
@@ -1857,7 +2002,7 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     });
 
     const st = computeGkFullTrimestralStats(gk, matches);
-    const radarB64 = generateRadarChartBase64(gk.skills, gk.name);
+    const radarB64 = generateRadarChartBase64(gk.skills, gk.name, gk.initialSkills);
     const formValInit = Number(parseFloat(gk.form || 5.0)).toFixed(1);
     const [photoB64, coverCardB64, atmShieldB64, iCalendar] = await Promise.all([
       loadGkPhotoBase64(gk.photoUrl, gk.name, false),
@@ -2199,38 +2344,69 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     doc.setDrawColor(...borderSoft);
     doc.line(132, radarBoxY + 11, 190, radarBoxY + 11);
 
-    const skillsArr = (Array.isArray(gk.skills) && gk.skills.length > 0) ? gk.skills : DUMMY_GOALKEEPER.skills;
-    let skY = radarBoxY + 18.5;
-    skillsArr.slice(0, 5).forEach((sk) => {
+    const skillsArr = ((Array.isArray(gk.skills) && gk.skills.length > 0) ? gk.skills : DUMMY_GOALKEEPER.skills).slice(0, 8);
+    const hasInitPdf = Array.isArray(gk.initialSkills) && gk.initialSkills.length > 0;
+    const totalSk = skillsArr.length;
+    const stepSkY = totalSk <= 5 ? 12.2 : (62 / totalSk);
+    const barH = totalSk <= 6 ? 2.9 : 2.2;
+    const fontSk = totalSk <= 6 ? 7.6 : 6.8;
+    let skY = radarBoxY + (totalSk <= 5 ? 18.5 : 16.5);
+    let sumInit = 0, countInit = 0;
+
+    skillsArr.forEach((sk, idx) => {
       const val = Math.max(0, Math.min(100, Number(sk.A) || 0));
+      const initVal = hasInitPdf ? resolveInitialSkillValue(sk, idx, gk.initialSkills) : null;
+      if (initVal !== null) { sumInit += initVal; countInit += 1; }
+      const diff = initVal !== null ? (val - initVal) : 0;
+
       doc.setTextColor(...textDark);
       doc.setFont("Roboto", "bold");
-      doc.setFontSize(8);
-      doc.text(String(sk.subject || '').toUpperCase(), 132, skY);
+      doc.setFontSize(fontSk);
+      const cleanSubj = doc.splitTextToSize(String(sk.subject || '').toUpperCase(), 35)[0] || '';
+      doc.text(cleanSubj, 132, skY);
 
-      doc.setTextColor(...royal);
-      doc.setFont("Roboto", "bolditalic");
-      doc.text(`${val}/100`, 190, skY, { align: 'right' });
+      if (initVal !== null && diff !== 0) {
+        doc.setTextColor(diff > 0 ? 16 : 203, diff > 0 ? 185 : 53, diff > 0 ? 129 : 36);
+        doc.setFont("Roboto", "bolditalic");
+        doc.setFontSize(fontSk - 0.3);
+        doc.text(`${initVal} → ${val} (${diff > 0 ? `+${diff}` : diff})`, 190, skY, { align: 'right' });
+      } else {
+        doc.setTextColor(...royal);
+        doc.setFont("Roboto", "bolditalic");
+        doc.setFontSize(fontSk);
+        doc.text(`${val}/100`, 190, skY, { align: 'right' });
+      }
 
       doc.setFillColor(226, 232, 240);
-      doc.roundedRect(132, skY + 2, 58, 3.2, 1.5, 1.5, 'F');
+      doc.roundedRect(132, skY + 1.5, 58, barH, 1.1, 1.1, 'F');
       if (val > 0) {
         doc.setFillColor(val >= 80 ? 16 : 39, val >= 80 ? 185 : 46, val >= 80 ? 129 : 97);
-        doc.roundedRect(132, skY + 2, (58 * val) / 100, 3.2, 1.5, 1.5, 'F');
+        doc.roundedRect(132, skY + 1.5, (58 * val) / 100, barH, 1.1, 1.1, 'F');
       }
-      skY += 12.2;
+      // Marcador vertical ámbar indicando dónde estaba en la Foto Inicial
+      if (initVal !== null && initVal > 0 && initVal !== val) {
+        const markerX = 132 + (58 * initVal) / 100;
+        doc.setFillColor(245, 158, 11);
+        doc.rect(markerX - 0.45, skY + 1.0, 0.9, barH + 1.0, 'F');
+      }
+      skY += stepSkY;
     });
 
     doc.setDrawColor(...borderSoft);
     doc.line(132, radarBoxY + 81.5, 190, radarBoxY + 81.5);
-
     const avgSkill = Math.round(skillsArr.reduce((acc, s) => acc + (Number(s.A) || 0), 0) / (skillsArr.length || 1));
+    const avgInit = countInit > 0 ? Math.round(sumInit / countInit) : null;
+    const avgDiff = avgInit !== null ? (avgSkill - avgInit) : 0;
+
     doc.setFillColor(...navy);
     doc.roundedRect(132, radarBoxY + 85.5, 58, 11, 3, 3, 'F');
     doc.setTextColor(255, 255, 255);
     doc.setFont("Roboto", "bold");
-    doc.setFontSize(8);
-    doc.text(`MEDIA TÉCNICA GLOBAL: ${avgSkill}/100`, 161, radarBoxY + 92.3, { align: 'center' });
+    doc.setFontSize(7.4);
+    const mediaTxt = (avgInit !== null && avgDiff !== 0)
+      ? `MEDIA: ${avgInit} → ${avgSkill}/100 (${avgDiff > 0 ? `+${avgDiff}` : avgDiff})`
+      : `MEDIA TÉCNICA GLOBAL: ${avgSkill}/100`;
+    doc.text(mediaTxt, 161, radarBoxY + 92.3, { align: 'center' });
 
     // =========================================================
     // PÁGINA 3: DECISIÓN TÉCNICA Y BALANCE EJECUTIVO
@@ -4219,193 +4395,405 @@ const FormTextarea = ({ label, className = "", ...props }) => (
 // ==========================================
 // COMPONENTE: VISTA PÚBLICA DE INFORME (PARA QR)
 // ==========================================
-function PublicReportView({ reportId, informesList, goalkeepers }) {
+function PublicReportView({ reportId, informesList = [], goalkeepers = [], rivals = [], matches = [] }) {
   const report = informesList.find(inf => inf.id === reportId);
   const gk = report ? goalkeepers.find(g => g.id === report.gkId) : null;
 
-  if (!informesList.length || !goalkeepers.length) {
+  if (!informesList.length && !goalkeepers.length) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-950">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-red-600"></div>
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#272E61] via-[#203882] to-[#141d42]">
+        <div className="w-11 h-11 border-4 border-[#CB3524] border-t-white rounded-full animate-spin" />
       </div>
     );
   }
 
-  if (!report) return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-950 text-white font-bold p-6 text-center">
-      <div>
-        <h1 className="text-2xl mb-2 text-red-500">❌ Informe no encontrado</h1>
-        <p className="text-slate-400">El informe que intentas buscar ya no existe o el enlace es incorrecto.</p>
+  if (!report) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#272E61] via-[#1c2c66] to-[#11193a] text-white p-6">
+        <div className="max-w-md w-full rounded-[2.25rem] bg-white/10 backdrop-blur-2xl border border-white/20 p-8 text-center shadow-2xl">
+          <div className="w-16 h-16 rounded-2xl bg-[#CB3524]/25 border border-[#CB3524]/50 flex items-center justify-center mx-auto mb-4 text-rose-300">
+            <AlertCircle size={32} />
+          </div>
+          <h1 className="text-xl font-black italic uppercase tracking-tight mb-2">Informe no disponible</h1>
+          <p className="text-xs text-blue-100/80 font-medium leading-relaxed">
+            El documento asociado a este código QR ya no existe o el enlace es incorrecto.
+          </p>
+        </div>
       </div>
-    </div>
-  );
-
-  // Helper para medallas/emojis
-  const getPosicionEmoji = (pos) => {
-    if (!pos) return pos;
-    const p = String(pos).toLowerCase();
-    if (p.includes('campe')) return `🏆 ${pos}`;
-    if (p.includes('subcampe') || p.includes('segundo')) return `🥈 ${pos}`;
-    if (p.includes('tercer')) return `🥉 ${pos}`;
-    return pos;
-  };
-
-  // Calcular Resumen Estadístico (Siempre definido)
-  let minsTotales = 0; let golesTotales = 0; let parTotales = 0; let mediaGoles = '0.00';
-  
-  if (report.tipo === 'torneo' && report.partidosTorneo && Array.isArray(report.partidosTorneo)) {
-      parTotales = report.partidosTorneo.length;
-      report.partidosTorneo.forEach(m => {
-          minsTotales += parseInt(m.minutes) || 0; 
-          golesTotales += parseInt(m.goalsConcededByGk !== '-' && m.goalsConcededByGk ? m.goalsConcededByGk : m.goalsRival) || 0;
-      });
-      mediaGoles = parTotales > 0 ? (golesTotales / parTotales).toFixed(2) : '0.00';
+    );
   }
 
-  // VISTA DEL INFORME PÚBLICO (Optimizada para Móvil / Tablet)
+  const fParts = String(report.fecha || '').split('-');
+  const fechaFmt = fParts.length === 3 ? `${fParts[2]}/${fParts[1]}/${fParts[0]}` : (report.fecha || '--');
+  const formVal = Number(parseFloat(gk?.form || 5.0)).toFixed(1);
+  const parsedBirth = parseInt(gk?.birthYear);
+  const computedAge = (!isNaN(parsedBirth) && parsedBirth > 1950) ? (new Date().getFullYear() - parsedBirth) : (gk?.age || null);
+
+  // Clasificación Torneo HD (reutiliza exactamente la misma insignia metálica del PDF)
+  const rankBadgeB64 = (report.tipo === 'torneo' && report.posFinalTorneo)
+    ? generateTournamentRankBadgeB64(report.posFinalTorneo)
+    : null;
+
+  // Estadísticas Torneo
+  const tMatches = (report.tipo === 'torneo' && Array.isArray(report.partidosTorneo)) ? report.partidosTorneo : [];
+  let minsTotales = 0, golesTotales = 0;
+  tMatches.forEach(m => {
+    minsTotales += parseInt(m.minutes) || 0;
+    golesTotales += parseInt(m.goalsConcededByGk !== '-' && m.goalsConcededByGk !== '' && m.goalsConcededByGk !== undefined ? m.goalsConcededByGk : m.goalsRival) || 0;
+  });
+  const mediaGoles = tMatches.length > 0 ? (golesTotales / tMatches.length).toFixed(2) : '0.00';
+
+  // Estadísticas y Radar Evolutivo si el informe es Trimestral / Final
+  const trimStats = (gk && (report.tipo === 'trimestral' || report.tipo === 'final'))
+    ? computeGkFullTrimestralStats(gk, matches)
+    : null;
+  const radarUrl = gk ? generateRadarChartBase64(gk.skills, gk.name, gk.initialSkills) : null;
+
+  const typeLabels = {
+    torneo: 'Informe Oficial de Torneo',
+    partido: 'Análisis Técnico de Partido',
+    trimestral: `Informe ${report.trimestrePeriodo || 'Trimestral'}`,
+    final: 'Informe Final de Temporada',
+    semestral: 'Evaluación Semestral',
+    objetivos: 'Plan de Objetivos',
+    flash: 'Informe Scouting Flash'
+  };
+
+  const renderDotScale = (valRaw, max = 5) => {
+    const score = parseInt(valRaw) || 0;
+    return (
+      <div className="flex items-center gap-1.5">
+        {Array.from({ length: max }, (_, i) => i + 1).map((d) => (
+          <span
+            key={d}
+            className={`w-2.5 h-2.5 rounded-full transition-all ${
+              d <= score
+                ? score >= max - 1
+                  ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
+                  : score <= 2
+                    ? 'bg-[#CB3524]'
+                    : 'bg-sky-400'
+                : 'bg-white/15'
+            }`}
+          />
+        ))}
+        <span className="text-[10px] font-black text-blue-200/80 ml-1 tabular-nums">{score}/{max}</span>
+      </div>
+    );
+  };
+
+  const verdictRaw = String(report.valoracionGeneral || report.flashEstado || '').trim().toUpperCase();
+  const verdictCls = verdictRaw.includes('EXCEP') || verdictRaw.includes('INCORP')
+    ? 'from-emerald-600 to-emerald-500 border-emerald-300/50'
+    : verdictRaw.includes('BAJ') || verdictRaw.includes('NO CONT')
+      ? 'from-[#CB3524] to-rose-600 border-rose-300/50'
+      : verdictRaw.includes('MED') || verdictRaw.includes('SEGUI')
+        ? 'from-amber-500 to-amber-600 border-amber-300/50'
+        : 'from-[#272E61] to-[#234194] border-sky-300/40';
+
+  const qualitativeBlocks = [
+    { label: "Balance y Evolución Consolidada", val: report.trimEvolucion },
+    { label: "Puntos Positivos Destacables", val: report.obsPos || report.planFortalezas },
+    { label: "Acciones Decisivas", val: report.obsDecisivas },
+    { label: "Rendimiento en Penaltis", val: report.obsPenaltis },
+    { label: "Paradas y Fase Ofensiva", val: report.obsParadas || report.obsTecnicoTacticas || report.flashObsOf },
+    { label: "Fase Defensiva y Goles", val: report.obsGoles || report.obsActitudinales || report.flashObsDef },
+    { label: "Áreas Prioritarias de Mejora", val: report.obsImprovements || report.trimAspectosMejora || report.planDebilidades },
+    { label: "Próximos Objetivos y Hoja de Ruta", val: report.trimObjetivosProx || report.planObjetivos || report.objObservacionFinal || report.flashJustificacion },
+    { label: "Aspecto Mental y Competitivo", val: report.obsMental || report.extendedAnalysis }
+  ].filter(item => item.val && String(item.val).trim() !== '');
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 font-sans pb-20">
-      
-      {/* 1. CABECERA PREMIUM (Foto y Título) */}
-      <div className="bg-slate-950 text-white p-6 pt-10 shadow-xl rounded-b-[2rem] relative overflow-hidden">
-        {/* Fondo Imagen Jugador si existe */}
-        {gk?.photoUrl && (
-          <div className="absolute inset-0 opacity-20 pointer-events-none">
-            <img src={gk.photoUrl} alt="" className="w-full h-full object-cover object-top filter blur-sm" />
-            <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/80 to-transparent"></div>
-          </div>
-        )}
-        <div className="absolute top-0 right-0 p-4 opacity-10 pointer-events-none">
-          <Shield size={120} />
-        </div>
-        
-        <div className="relative z-10 flex flex-col items-center text-center">
-          {gk?.photoUrl && (
-            <img src={gk.photoUrl} alt={gk.name} className="w-24 h-24 rounded-full object-cover object-top border-4 border-red-600 shadow-lg mb-4 bg-slate-800" />
-          )}
-          <span className="bg-red-600 text-white text-[10px] font-black uppercase tracking-widest px-3 py-1 rounded-full mb-3 inline-block shadow-md">
-            Informe Oficial • {report.tipo === 'torneo' ? 'Torneo' : 'Partido'}
-          </span>
-          <h1 className="text-3xl font-black italic uppercase tracking-tight leading-none mb-1 text-transparent bg-clip-text bg-gradient-to-r from-white to-slate-400">
-            {gk?.name || report.gkName}
-          </h1>
-          <p className="text-red-400 font-bold tracking-widest text-xs mb-4">{report.category || gk?.team || 'Atlético de Madrid'}</p>
-          
-          {report.tipo === 'torneo' && report.titulo && (
-            <div className="w-full bg-slate-900/80 backdrop-blur-sm rounded-xl p-3 border border-slate-800 shadow-inner">
-               <span className="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1">Torneo Disputado</span>
-               <h2 className="text-lg font-bold text-amber-500">{report.titulo}</h2>
-               <p className="text-xs text-slate-400">{report.fecha}</p>
-            </div>
-          )}
-        </div>
+    <div className="min-h-screen bg-gradient-to-b from-[#17224d] via-[#1f2c63] to-[#111836] text-white font-sans pb-16 relative overflow-x-hidden">
+      {/* Halos ambientales visionOS */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
+        <div className="absolute -top-28 -left-20 w-96 h-96 rounded-full bg-[#CB3524]/25 blur-[120px]" />
+        <div className="absolute top-1/3 -right-24 w-96 h-96 rounded-full bg-sky-400/15 blur-[130px]" />
       </div>
 
-      <div className="p-4 space-y-6 -mt-6 relative z-20">
-        
-        {/* 2. NOTA GLOBAL Y POSICIÓN (Tarjetas Destacadas) */}
-        {(report.posFinalTorneo || report.valoracionGeneral) && (
-          <div className="grid grid-cols-2 gap-4">
-             {report.posFinalTorneo && (
-               <div className="bg-white p-4 rounded-2xl shadow-md border border-slate-100 flex flex-col items-center justify-center text-center transform hover:scale-105 transition-transform">
-                 <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mb-1">Posición Final</span>
-                 <span className="text-lg font-black text-slate-800 uppercase">{getPosicionEmoji(report.posFinalTorneo)}</span>
-               </div>
-             )}
-             {report.valoracionGeneral && (
-               <div className="bg-white p-4 rounded-2xl shadow-md border border-slate-100 flex flex-col items-center justify-center text-center transform hover:scale-105 transition-transform">
-                 <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mb-1">Nota Global</span>
-                 <span className="text-2xl font-black text-red-600 uppercase">{report.valoracionGeneral}</span>
-               </div>
-             )}
+      {/* Cinta Superior Rojiblanca + Barra Institucional */}
+      <div className="h-1.5 w-full bg-gradient-to-r from-[#CB3524] via-white to-[#CB3524]" />
+      <header className="sticky top-0 z-30 backdrop-blur-2xl bg-[#18224B]/80 border-b border-white/15 px-4 py-3">
+        <div className="max-w-2xl mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-white p-1.5 shadow-md shrink-0 flex items-center justify-center">
+              <img src={ESCUDO_ATM_URL} alt="ATM" className="w-full h-full object-contain" />
+            </div>
+            <div className="min-w-0">
+              <span className="block text-[9px] font-black uppercase tracking-[0.22em] text-sky-300 truncate">
+                Club Atlético de Madrid · Porteros
+              </span>
+              <h2 className="text-xs sm:text-sm font-black italic uppercase tracking-tight text-white truncate">
+                {typeLabels[report.tipo] || 'Dossier Oficial'}
+              </h2>
+            </div>
           </div>
-        )}
 
-        {/* 3. RESUMEN ESTADÍSTICO (SCOREBOARD SI ES TORNEO) */}
-        {report.tipo === 'torneo' && (
-          <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
-             <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest border-b border-slate-100 pb-2 flex items-center gap-2 mb-4">
-                <Activity size={16} className="text-blue-500"/> Resumen Estadístico
-             </h3>
-             <div className="grid grid-cols-4 gap-2 text-center divide-x divide-slate-100">
-                <div>
-                   <span className="block text-2xl font-black italic text-slate-800">{parTotales}</span>
-                   <span className="block text-[9px] font-bold text-slate-400 uppercase tracking-widest">PJ</span>
-                </div>
-                <div>
-                   <span className="block text-2xl font-black italic text-slate-800">{minsTotales}</span>
-                   <span className="block text-[9px] font-bold text-slate-400 uppercase tracking-widest">Min.</span>
-                </div>
-                <div>
-                   <span className="block text-2xl font-black italic text-slate-800 text-red-500">{golesTotales}</span>
-                   <span className="block text-[9px] font-bold text-slate-400 uppercase tracking-widest">Goles Rec.</span>
-                </div>
-                <div>
-                   <span className="block text-2xl font-black italic text-slate-800 text-blue-500">{mediaGoles}</span>
-                   <span className="block text-[9px] font-bold text-slate-400 uppercase tracking-widest">Media</span>
-                </div>
-             </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {report.logoTorneo && (
+              <div className="w-10 h-10 rounded-2xl bg-white p-1.5 shadow-md flex items-center justify-center">
+                <img src={report.logoTorneo} alt="Torneo" className="w-full h-full object-contain" />
+              </div>
+            )}
+            <span className="px-3 py-1.5 rounded-full bg-[#CB3524] border border-white/25 text-[10px] font-black uppercase tracking-wider shadow-md">
+              {fechaFmt}
+            </span>
           </div>
-        )}
+        </div>
+      </header>
 
-        {/* 4. LISTADO DE PARTIDOS DISPUTADOS */}
-        {report.tipo === 'torneo' && report.partidosTorneo && report.partidosTorneo.length > 0 && (
-           <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 space-y-4">
-             <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest border-b border-slate-100 pb-2 flex items-center gap-2 mb-2">
-                <Shield size={16} className="text-emerald-500"/> Detalle de Partidos
-             </h3>
-             <div className="space-y-3">
-                {report.partidosTorneo.map((match, idx) => (
-                  <div key={idx} className="bg-slate-50 border border-slate-100 p-3 rounded-xl flex flex-col gap-2">
-                     <div className="flex justify-between items-center text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                       <span>{match.matchday || `Partido ${idx+1}`} {match.country ? `• ${match.country}` : ''}</span>
-                       <span>{match.minutes || '0'} Min. Jugados</span>
-                     </div>
-                     <div className="flex justify-between items-center bg-white p-2 rounded-lg border border-slate-100 shadow-sm mt-1">
-                       <span className="font-bold text-sm text-slate-700 truncate pr-2">VS {match.rival || 'Desconocido'}</span>
-                       <div className="flex gap-2 text-xs font-black shrink-0 items-center">
-                         {/* Resultado global */}
-                         <div className="flex gap-1 text-[10px] items-center mr-2 px-2 border-r border-slate-200" title="Resultado Global">
-                            <span className="text-emerald-600">{match.goalsATM !== '-' ? match.goalsATM : 0}</span>
-                            <span className="text-slate-400">-</span>
-                            <span className="text-red-500">{match.goalsRival !== '-' ? match.goalsRival : 0}</span>
-                         </div>
-                         <span className="text-slate-400 text-[9px] uppercase hidden sm:inline">Rec:</span>
-                         <span className="text-red-600 bg-red-50 px-2 py-0.5 rounded border border-red-100" title="Goles recibidos por este portero">
-                           {match.goalsConcededByGk !== '-' && match.goalsConcededByGk ? match.goalsConcededByGk : (match.goalsRival || 0)}
-                         </span>
-                       </div>
-                     </div>
-                  </div>
-                ))}
-             </div>
-           </div>
-        )}
+      <div className="max-w-2xl mx-auto px-4 pt-5 space-y-5 relative z-10">
+        {/* 1. HERO CARD DEL PORTERO ESTILO PORTADA VISION OS */}
+        <div className="rounded-[2.25rem] bg-gradient-to-br from-[#2E428E] via-[#272E61] to-[#19214A] border border-white/25 shadow-[0_22px_50px_rgba(8,13,34,0.5)] p-5 sm:p-7 relative overflow-hidden">
+          {gk?.number && (
+            <span className="pointer-events-none select-none absolute right-4 -bottom-6 text-[130px] font-black italic text-white/[0.05] leading-none">
+              {gk.number}
+            </span>
+          )}
 
-        {/* 5. NOTAS DEL CUERPO TÉCNICO */}
-        <div className="space-y-4 pt-2">
-          <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest ml-2 flex items-center gap-2 mb-2">
-              <Target size={16} className="text-red-500"/> Notas del Cuerpo Técnico
-          </h3>
-          {[
-            { label: "Paradas y Juego Ofensivo", val: report.obsParadas || report.obsTecnicoTacticas },
-            { label: "Fase Defensiva y Goles", val: report.obsGoles || report.obsActitudinales },
-            { label: "Rendimiento en Penaltis", val: report.obsPenaltis },
-            { label: "Acciones Decisivas", val: report.obsDecisivas },
-            { label: "Puntos Positivos", val: report.obsPos },
-            { label: "Áreas de Mejora", val: report.obsImprovements },
-            { label: "Análisis Extendido / Mental", val: report.obsMental || report.extendedAnalysis },
-          ].map((item, idx) => (
-             item.val && String(item.val).trim() !== '' ? (
-               <div key={idx} className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 relative overflow-hidden">
-                  <div className="absolute left-0 top-0 bottom-0 w-1 bg-gradient-to-b from-red-500 to-red-600"></div>
-                  <span className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">{item.label}</span>
-                  <p className="text-sm text-slate-700 leading-relaxed font-medium whitespace-pre-wrap">{item.val}</p>
-               </div>
-             ) : null
-          ))}
+          {/* Insignia Superior de Clasificación si es Torneo */}
+          {rankBadgeB64 && (
+            <div className="mb-5 flex justify-center sm:justify-start">
+              <img src={rankBadgeB64} alt={report.posFinalTorneo} className="h-14 sm:h-16 w-auto drop-shadow-xl" />
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row items-center gap-5 relative z-10">
+            {/* Retrato Redondeado Estudio con Píldora Flotante */}
+            <div className="w-36 h-44 sm:w-40 sm:h-48 rounded-[1.75rem] bg-gradient-to-b from-[#33589e] via-[#223d72] to-[#152046] border-2 border-sky-300/45 shadow-2xl overflow-hidden shrink-0 relative">
+              <img
+                src={gk?.photoUrl || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(gk?.name || report.gkName || 'GK')}`}
+                alt={gk?.name || report.gkName}
+                className="w-full h-full object-cover"
+                style={{ objectPosition: 'center 14%' }}
+              />
+              <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#152046] to-transparent" />
+
+              {/* Píldora Flotante visionOS */}
+              <div className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-[#131d42]/90 backdrop-blur-md border border-white/30 flex items-center gap-1.5 shadow-lg">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+                <span className="text-[9px] font-black uppercase tracking-wider text-sky-200">
+                  {report.tipo === 'partido' ? 'NOTA' : 'FORMA'}
+                </span>
+                <span className="text-xs font-black italic text-white tabular-nums">
+                  {report.tipo === 'partido' ? `${report.nota || '-'}/10` : `${formVal}`}
+                </span>
+              </div>
+            </div>
+
+            {/* Datos Oficiales del Portero */}
+            <div className="flex-1 text-center sm:text-left min-w-0">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-[9px] font-black uppercase tracking-[0.2em] text-amber-300 mb-2">
+                <Trophy size={11} /> {report.titulo || typeLabels[report.tipo] || 'Informe Oficial'}
+              </span>
+
+              <h1 className="text-2xl sm:text-3xl font-black italic uppercase tracking-tight text-white leading-tight">
+                {gk?.number ? `#${gk.number} ` : ''}{gk?.name || report.gkName || 'Portero ATM'}
+              </h1>
+
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mt-2 text-xs text-blue-100/90 font-semibold">
+                <NationalityFlag nationality={gk?.nationality} />
+                <span>{report.category || gk?.team || 'Academia ATM'}</span>
+                {computedAge && <span>· {computedAge} años</span>}
+                {gk?.foot && <span>· Pie {gk.foot}</span>}
+              </div>
+
+              {report.tipo === 'torneo' && (report.ubicacionTorneo || report.superficieTorneo) && (
+                <div className="mt-3.5 inline-flex flex-wrap items-center justify-center sm:justify-start gap-2 px-3.5 py-1.5 rounded-2xl bg-black/25 border border-white/15 text-[10px] font-bold uppercase tracking-wider text-sky-200">
+                  <MapPin size={12} className="text-[#FF5A4F]" />
+                  <span>{report.ubicacionTorneo || 'Sede Oficial'}</span>
+                  {report.superficieTorneo && <span>· {report.superficieTorneo}</span>}
+                </div>
+              )}
+
+              {report.tipo === 'partido' && (
+                <div className="mt-3.5 inline-flex items-center gap-3 px-4 py-2 rounded-2xl bg-black/30 border border-white/15">
+                  <span className="text-xs font-black uppercase text-white">VS {report.rival || 'Rival'}</span>
+                  <span className="px-2.5 py-0.5 rounded-lg bg-[#CB3524] text-xs font-black italic text-white tabular-nums">
+                    {report.partidoResultado || '- : -'}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
 
+        {/* 2. TARJETAS BENTO DE ESTADÍSTICAS (TORNEO / TRIMESTRAL / PARTIDO) */}
+        {report.tipo === 'torneo' && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {[
+              { l: 'Partidos', v: tMatches.length, c: 'text-sky-300' },
+              { l: 'Minutos Tot.', v: `${minsTotales}'`, c: 'text-white' },
+              { l: 'Goles Enc.', v: golesTotales, c: 'text-rose-300' },
+              { l: 'Media G.C.', v: mediaGoles, c: 'text-emerald-300' }
+            ].map((k, i) => (
+              <div key={i} className="rounded-2xl bg-white/10 backdrop-blur-xl border border-white/15 p-4 text-center shadow-lg">
+                <span className="block text-[9px] font-black uppercase tracking-widest text-blue-200/75">{k.l}</span>
+                <span className={`block text-2xl font-black italic tabular-nums mt-1 ${k.c}`}>{k.v}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {trimStats && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            {[
+              { l: 'Minutos', v: `${trimStats.minutes}'`, s: `${trimStats.minsPercent}% equipo`, c: 'text-sky-300' },
+              { l: 'Partidos Jug.', v: trimStats.played, s: `${trimStats.callUps} convocatorias`, c: 'text-white' },
+              { l: 'Porterías a 0', v: trimStats.cleanSheets, s: `${trimStats.cleanSheetsPercent}% imbatido`, c: 'text-emerald-300' },
+              { l: 'Goles Enc.', v: trimStats.goalsConceded, s: `Media ${trimStats.avgGoals} g/p`, c: 'text-rose-300' },
+              { l: 'Titularidades', v: trimStats.starts, s: `Suplencias: ${trimStats.subs}`, c: 'text-indigo-200' },
+              { l: 'Penaltis Par.', v: `${trimStats.penaltiesSaved}/${trimStats.penaltiesFaced}`, s: `${trimStats.penaltiesPercent}% efec.`, c: 'text-cyan-300' }
+            ].map((k, i) => (
+              <div key={i} className="rounded-2xl bg-white/10 backdrop-blur-xl border border-white/15 p-4 shadow-lg">
+                <span className="block text-[9px] font-black uppercase tracking-widest text-blue-200/75">{k.l}</span>
+                <span className={`block text-2xl font-black italic tabular-nums mt-1 ${k.c}`}>{k.v}</span>
+                <span className="block text-[10px] font-semibold text-blue-200/70 mt-0.5">{k.s}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* 3. CUADRO DE PARTIDOS DEL TORNEO CON BANDERAS HD + ESCUDOS RIVALES */}
+        {report.tipo === 'torneo' && tMatches.length > 0 && (
+          <div className="rounded-[2rem] bg-white/10 backdrop-blur-xl border border-white/20 p-5 shadow-xl space-y-3.5">
+            <div className="flex items-center justify-between border-b border-white/12 pb-3">
+              <h3 className="text-xs font-black uppercase tracking-widest text-white flex items-center gap-2">
+                <Shield size={15} className="text-sky-300" /> Cuadro de Partidos Disputados ({tMatches.length})
+              </h3>
+            </div>
+
+            <div className="space-y-2.5">
+              {tMatches.map((m, idx) => {
+                const shieldSrc = resolveTournamentMatchShieldUrl(m, rivals);
+                const flagSrc = generateCountryFlagB64(m.country || 'España');
+                const gRec = m.goalsConcededByGk !== '-' && m.goalsConcededByGk !== '' && m.goalsConcededByGk !== undefined
+                  ? m.goalsConcededByGk
+                  : (m.goalsRival !== '-' && m.goalsRival !== undefined ? m.goalsRival : 0);
+                const isClean = parseInt(gRec) === 0;
+
+                return (
+                  <div key={idx} className="rounded-2xl bg-[#141e46]/75 border border-white/12 p-3.5 flex flex-col gap-2.5">
+                    <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-sky-200/85">
+                      <div className="flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded-md bg-white/10 text-white font-black">
+                          {m.matchday || `Partido ${idx + 1}`}
+                        </span>
+                        {flagSrc && (
+                          <img src={flagSrc} alt={m.country || 'País'} className="w-6 h-4 rounded-[3px] object-cover ring-1 ring-white/25" />
+                        )}
+                      </div>
+                      <span className="text-blue-200 tabular-nums">{m.minutes || 0}' jugados</span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-gradient-to-b from-white to-slate-100 p-1.5 flex items-center justify-center shrink-0 shadow-md">
+                          {shieldSrc ? (
+                            <img src={shieldSrc} alt={m.rival} className="w-full h-full object-contain" />
+                          ) : (
+                            <Swords size={15} className="text-slate-500" />
+                          )}
+                        </div>
+                        <span className="font-black text-xs sm:text-sm uppercase text-white truncate">
+                          {m.rival || 'Club Rival'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="px-2.5 py-1 rounded-xl bg-white/10 border border-white/15 text-xs font-black text-white tabular-nums">
+                          {m.goalsATM !== '-' && m.goalsATM !== undefined ? m.goalsATM : 0} - {m.goalsRival !== '-' && m.goalsRival !== undefined ? m.goalsRival : 0}
+                        </span>
+                        <span
+                          className={`px-2.5 py-1 rounded-xl text-[10px] font-black uppercase border tabular-nums ${
+                            isClean
+                              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/35'
+                              : 'bg-rose-500/20 text-rose-200 border-rose-400/35'
+                          }`}
+                          title="Goles encajados por el portero"
+                        >
+                          {gRec} G.E.
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* 4. TELARAÑA EVOLUTIVA (SI HAY PORTERO VINCULADO EN TRIMESTRAL/FINAL/OBJETIVOS) */}
+        {radarUrl && (report.tipo === 'trimestral' || report.tipo === 'final' || report.tipo === 'semestral') && (
+          <div className="rounded-[2rem] bg-white/10 backdrop-blur-xl border border-white/20 p-5 shadow-xl space-y-3">
+            <h3 className="text-xs font-black uppercase tracking-widest text-white flex items-center gap-2">
+              <Activity size={15} className="text-sky-300" /> Telaraña de Evolución Técnica
+            </h3>
+            <img src={radarUrl} alt="Radar Técnico" className="w-full rounded-2xl border border-white/15 shadow-lg" />
+          </div>
+        )}
+
+        {/* 5. VALORACIÓN PSICOLÓGICA Y TÁCTICA (TORNEO / TRIMESTRAL / FINAL) */}
+        {report.tipo === 'torneo' && (
+          <div className="rounded-[2rem] bg-white/10 backdrop-blur-xl border border-white/20 p-5 shadow-xl space-y-4">
+            <h3 className="text-xs font-black uppercase tracking-widest text-white flex items-center gap-2 border-b border-white/12 pb-3">
+              <Target size={15} className="text-[#FF5A4F]" /> Perfil Competitivo y Psicológico
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {[
+                { l: 'Personalidad', v: report.valPersonalidad },
+                { l: 'Gestión del Error', v: report.valError },
+                { l: 'Capacidad de Mando', v: report.valMando },
+                { l: 'Mentalidad Competitiva', v: report.valMentalidad },
+                { l: 'Concentración', v: report.valConc },
+                { l: 'Rendimiento 1 vs 1', v: report.val1v1 },
+                { l: 'Organización Def.', v: report.valOrg },
+                { l: 'Comunicación', v: report.valCom }
+              ].filter(x => x.v).map((it, idx) => (
+                <div key={idx} className="px-3.5 py-2.5 rounded-xl bg-black/20 border border-white/10 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-blue-100 truncate">{it.l}</span>
+                  {renderDotScale(it.v, 5)}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* 6. NOTAS CUALITATIVAS DEL CUERPO TÉCNICO */}
+        {qualitativeBlocks.length > 0 && (
+          <div className="space-y-3.5">
+            <h3 className="text-xs font-black uppercase tracking-widest text-sky-200 px-1 flex items-center gap-2">
+              <FileText size={15} className="text-[#FF5A4F]" /> Valoraciones del Cuerpo Técnico
+            </h3>
+            {qualitativeBlocks.map((item, idx) => (
+              <div key={idx} className="rounded-2xl bg-white/10 backdrop-blur-xl border border-white/15 p-5 shadow-lg relative overflow-hidden">
+                <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-gradient-to-b from-[#CB3524] to-sky-400" />
+                <span className="block text-[10px] font-black uppercase tracking-widest text-sky-300 mb-1.5 pl-1">
+                  {item.label}
+                </span>
+                <p className="text-xs sm:text-sm text-white/95 leading-relaxed font-medium whitespace-pre-wrap pl-1">
+                  {item.val}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* 7. SELLO DE CALIFICACIÓN / VEREDICTO GLOBAL */}
+        {verdictRaw && (
+          <div className={`rounded-2xl bg-gradient-to-r ${verdictCls} border p-4 text-center shadow-xl`}>
+            <span className="block text-[9px] font-black uppercase tracking-[0.22em] text-white/80">
+              Calificación Oficial del Departamento
+            </span>
+            <span className="block text-xl font-black italic uppercase tracking-wider text-white mt-0.5">
+              {verdictRaw}
+            </span>
+          </div>
+        )}
+
+        <footer className="pt-4 text-center text-[10px] font-black uppercase tracking-[0.2em] text-blue-200/50">
+          Departamento de Porteros · Club Atlético de Madrid
+        </footer>
       </div>
     </div>
   );
@@ -4612,7 +5000,8 @@ export default function App() {
 
     if (collectionName === 'goalkeepers' && isNew) {
       if(!finalData.stats) finalData.stats = { minutes: 0, starts: 0, subs: 0, goalsConceded: 0, cleanSheets: 0, penaltiesSaved: 0, penaltiesFaced: 0, teamMatches: 0, calledUpMatches: 0, playedMatches: 0, teamMinutes: 0 };
-      if(!finalData.skills) finalData.skills = DUMMY_GOALKEEPER.skills;
+      if(!finalData.skills) finalData.skills = DUMMY_GOALKEEPER.skills.map(s => ({ ...s }));
+      if(!finalData.initialSkills) finalData.initialSkills = finalData.skills.map(s => ({ ...s }));
       if(!finalData.performanceData) finalData.performanceData = [];
       if(!finalData.lastMatches) finalData.lastMatches = [];
       if(!finalData.form) finalData.form = 5.0;
@@ -4833,7 +5222,7 @@ export default function App() {
           </div>
         );
     }
-    return <PublicReportView reportId={publicReportViewId} informesList={informesList} goalkeepers={goalkeepers} />;
+    return <PublicReportView reportId={publicReportViewId} informesList={informesList} goalkeepers={goalkeepers} rivals={rivals} matches={matches} />;
   }
 
   // APP PRIVADA: CARGANDO
@@ -7875,7 +8264,7 @@ function GkScoutingCard({ gk, matches = [], role, onSelect, onEdit, onDelete }) 
           </div>
         </div>
 
-        {/* Mini Radar SVG con vértices brillantes */}
+        {/* Mini Radar SVG Evolutivo (Foto Inicial punteada ámbar + Actual azul brillante) */}
         <div className="w-20 h-20 sm:w-24 sm:h-24 shrink-0 flex items-center justify-center">
           <svg viewBox="0 0 100 100" className="w-full h-full overflow-visible">
             {[0.35, 0.68, 1].map((lvl, idx) => (
@@ -7901,6 +8290,20 @@ function GkScoutingCard({ gk, matches = [], role, onSelect, onEdit, onDelete }) 
                 />
               );
             })}
+            {Array.isArray(gk.initialSkills) && gk.initialSkills.length > 0 && (
+              <polygon
+                points={buildPolygonPoints((s, idx) => {
+                  const initV = resolveInitialSkillValue(s, idx, gk.initialSkills);
+                  const val = initV !== null ? initV : (Number(s.A) || 50);
+                  return Math.max(0.15, Math.min(1, val / 100));
+                })}
+                fill="rgba(251, 191, 36, 0.12)"
+                stroke="#fbbf24"
+                strokeWidth="1.4"
+                strokeDasharray="3 2"
+                strokeLinejoin="round"
+              />
+            )}
             <polygon
               points={buildPolygonPoints((s) => Math.max(0.15, Math.min(1, (Number(s.A) || 50) / 100)))}
               fill="rgba(56, 189, 248, 0.3)"
@@ -12167,10 +12570,11 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
   );
 }
 // ==========================================
-// MODAL PRO DE PORTERO CON ATRIBUTOS 100% PERSONALIZABLES (VISION OS)
+// MODAL PRO DE PORTERO CON ATRIBUTOS PERSONALIZABLES + EVOLUCIÓN TEMPORAL (VISION OS)
 // ==========================================
 function GkFormModalPro({ initialData, users = [], onClose, onSave, theme, darkMode }) {
   const [step, setStep] = useState(1); // 1: IDENTIDAD | 2: FÍSICO & LIGA | 3: ATRIBUTOS
+  const [skillEditMode, setSkillEditMode] = useState('actual'); // 'actual' | 'inicial'
 
   const [formData, setFormData] = useState(() => {
     const base = initialData || {
@@ -12193,6 +12597,16 @@ function GkFormModalPro({ initialData, users = [], onClose, onSave, theme, darkM
       ? base.skills.map(s => ({ subject: s.subject || 'Atributo', A: Number(s.A) ?? 75, fullMark: 100 }))
       : DUMMY_GOALKEEPER.skills.map(s => ({ ...s }));
 
+    // Si el portero aún no tenía Foto Inicial guardada, conserva sus valores previos como línea base automática
+    const parsedInitialSkills = parsedSkills.map((s, idx) => {
+      const prevInit = resolveInitialSkillValue(s, idx, base.initialSkills);
+      return {
+        subject: s.subject,
+        A: prevInit !== null ? prevInit : s.A,
+        fullMark: 100
+      };
+    });
+
     const normalizedAssigned = Array.isArray(base.assignedTo)
       ? base.assignedTo
       : (base.assignedTo ? [base.assignedTo] : ['all']);
@@ -12200,6 +12614,7 @@ function GkFormModalPro({ initialData, users = [], onClose, onSave, theme, darkM
     return {
       ...base,
       skills: parsedSkills,
+      initialSkills: parsedInitialSkills,
       assignedTo: normalizedAssigned
     };
   });
@@ -12233,30 +12648,35 @@ function GkFormModalPro({ initialData, users = [], onClose, onSave, theme, darkM
     });
   };
 
-  // --- GESTIÓN LIBRE DE ATRIBUTOS ---
+  // --- GESTIÓN LIBRE DE ATRIBUTOS + FOTO INICIAL VS ACTUAL ---
   const currentSkills = formData.skills || DUMMY_GOALKEEPER.skills;
+  const baselineSkills = formData.initialSkills || currentSkills;
 
   const handleSkillScoreChange = (idx, val) => {
     const cleanVal = Math.max(0, Math.min(100, parseInt(val) || 0));
+    const targetKey = skillEditMode === 'inicial' ? 'initialSkills' : 'skills';
     setFormData(prev => ({
       ...prev,
-      skills: prev.skills.map((s, i) => (i === idx ? { ...s, A: cleanVal } : s))
+      [targetKey]: (prev[targetKey] || prev.skills).map((s, i) => (i === idx ? { ...s, A: cleanVal } : s))
     }));
   };
 
   const handleSkillNameChange = (idx, newName) => {
     setFormData(prev => ({
       ...prev,
-      skills: prev.skills.map((s, i) => (i === idx ? { ...s, subject: newName } : s))
+      skills: prev.skills.map((s, i) => (i === idx ? { ...s, subject: newName } : s)),
+      initialSkills: (prev.initialSkills || prev.skills).map((s, i) => (i === idx ? { ...s, subject: newName } : s))
     }));
   };
 
   const handleAddSkill = (customName = '') => {
     if (currentSkills.length >= 8) return;
     const label = customName || `Atributo ${currentSkills.length + 1}`;
+    const newEntry = { subject: label, A: 75, fullMark: 100 };
     setFormData(prev => ({
       ...prev,
-      skills: [...prev.skills, { subject: label, A: 75, fullMark: 100 }]
+      skills: [...prev.skills, { ...newEntry }],
+      initialSkills: [...(prev.initialSkills || prev.skills), { ...newEntry }]
     }));
   };
 
@@ -12264,14 +12684,24 @@ function GkFormModalPro({ initialData, users = [], onClose, onSave, theme, darkM
     if (currentSkills.length <= 3) return;
     setFormData(prev => ({
       ...prev,
-      skills: prev.skills.filter((_, i) => i !== idx)
+      skills: prev.skills.filter((_, i) => i !== idx),
+      initialSkills: (prev.initialSkills || prev.skills).filter((_, i) => i !== idx)
     }));
+  };
+
+  const handleSnapCurrentAsInitial = () => {
+    setFormData(prev => ({
+      ...prev,
+      initialSkills: (prev.skills || []).map(s => ({ ...s }))
+    }));
+    setSkillEditMode('actual');
   };
 
   const handleResetDefaultSkills = () => {
     setFormData(prev => ({
       ...prev,
-      skills: DUMMY_GOALKEEPER.skills.map(s => ({ ...s }))
+      skills: DUMMY_GOALKEEPER.skills.map(s => ({ ...s })),
+      initialSkills: DUMMY_GOALKEEPER.skills.map(s => ({ ...s }))
     }));
   };
 
@@ -12283,6 +12713,15 @@ function GkFormModalPro({ initialData, users = [], onClose, onSave, theme, darkM
       fullMark: 100
     }));
 
+    const cleanedInitialSkills = cleanedSkills.map((s, idx) => {
+      const initRaw = (formData.initialSkills || [])[idx];
+      return {
+        subject: s.subject,
+        A: Math.max(0, Math.min(100, parseInt(initRaw?.A ?? s.A) || 0)),
+        fullMark: 100
+      };
+    });
+
     const parsedBirth = parseInt(formData.birthYear);
     const computedAge = (!isNaN(parsedBirth) && parsedBirth > 1950)
       ? (new Date().getFullYear() - parsedBirth)
@@ -12291,16 +12730,21 @@ function GkFormModalPro({ initialData, users = [], onClose, onSave, theme, darkM
     onSave({
       ...formData,
       age: computedAge,
-      skills: cleanedSkills
+      skills: cleanedSkills,
+      initialSkills: cleanedInitialSkills
     });
   };
+
+  const avgActual = Math.round(currentSkills.reduce((acc, s) => acc + (Number(s.A) || 0), 0) / (currentSkills.length || 1));
+  const avgInicial = Math.round(baselineSkills.reduce((acc, s) => acc + (Number(s.A) || 0), 0) / (baselineSkills.length || 1));
+  const avgDelta = avgActual - avgInicial;
 
   const inputCls = "w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl px-4 py-3 text-sm font-bold text-[#272E61] dark:text-white placeholder-slate-400 outline-none focus:border-[#272E61] dark:focus:border-sky-400 focus:ring-2 focus:ring-[#272E61]/10 transition-all";
   const labelCls = "block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 pl-1";
 
   const QUICK_SKILL_SUGGESTIONS = [
     'Blocaje', 'Juego de Pies', 'Salidas', 'Agilidad',
-    'Comunicación', 'Posicionamiento', ' Juego Aéreo', '1 vs 1', 'Reflejos', 'Anticipación'
+    'Comunicación', 'Posicionamiento', 'Juego Aéreo', '1 vs 1', 'Reflejos', 'Anticipación'
   ];
 
   return (
@@ -12327,7 +12771,7 @@ function GkFormModalPro({ initialData, users = [], onClose, onSave, theme, darkM
           {[
             { id: 1, label: 'Identidad' },
             { id: 2, label: 'Físico & Liga' },
-            { id: 3, label: 'Atributos' }
+            { id: 3, label: 'Atributos & Evolución' }
           ].map((tab) => (
             <button
               key={tab.id}
@@ -12531,19 +12975,70 @@ function GkFormModalPro({ initialData, users = [], onClose, onSave, theme, darkM
             </div>
           )}
 
-          {/* PESTAÑA 3: ATRIBUTOS 100% PERSONALIZABLES POR EL ENTRENADOR */}
+          {/* PESTAÑA 3: ATRIBUTOS + CONTROL EVOLUTIVO (FOTO INICIAL VS. ACTUAL) */}
           {step === 3 && (
             <div className="space-y-4">
+              {/* Barra Superior VisionOS: Conmutador Nota Actual vs Foto Inicial + Resumen Media */}
+              <div className="rounded-2xl p-3.5 bg-gradient-to-r from-[#272E61] to-[#1c2552] text-white flex flex-wrap items-center justify-between gap-3 shadow-md">
+                <div className="flex items-center gap-1.5 bg-black/25 p-1 rounded-xl border border-white/15">
+                  <button
+                    type="button"
+                    onClick={() => setSkillEditMode('actual')}
+                    className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                      skillEditMode === 'actual'
+                        ? 'bg-sky-500 text-white shadow'
+                        : 'text-blue-200 hover:text-white'
+                    }`}
+                  >
+                    ● Perfil Actual ({avgActual})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSkillEditMode('inicial')}
+                    className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                      skillEditMode === 'inicial'
+                        ? 'bg-amber-500 text-slate-950 shadow'
+                        : 'text-amber-200/85 hover:text-white'
+                    }`}
+                  >
+                    ◌ Foto Inicial ({avgInicial})
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2 ml-auto">
+                  <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${
+                    avgDelta > 0
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
+                      : avgDelta < 0
+                        ? 'bg-rose-500/20 text-rose-200 border-rose-400/40'
+                        : 'bg-white/10 text-blue-100 border-white/15'
+                  }`}>
+                    Evolución: {avgDelta > 0 ? `+${avgDelta}` : avgDelta} pts
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={handleSnapCurrentAsInitial}
+                    className="px-3 py-1.5 rounded-xl bg-white/12 hover:bg-white/25 border border-white/20 text-[9px] font-black uppercase tracking-wider text-amber-200 transition-colors cursor-pointer"
+                    title="Guardar las notas actuales como nueva Foto Inicial de referencia"
+                  >
+                    Fijar actual como Inicial
+                  </button>
+                </div>
+              </div>
+
+              {/* Acciones de añadir / restaurar */}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                  Edita libremente el nombre de cada criterio, añade los que quieras controlar o elimina (mín. 3 · máx. 8).
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">
+                  {skillEditMode === 'inicial'
+                    ? 'Editando la FOTO INICIAL (línea punteada ámbar de referencia en la telaraña).'
+                    : 'Editando el PERFIL ACTUAL (se comparará automáticamente contra la Foto Inicial).'}
                 </p>
                 <div className="flex items-center gap-2 ml-auto">
                   <button
                     type="button"
                     onClick={handleResetDefaultSkills}
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-[10px] font-black uppercase tracking-wider text-slate-600 dark:text-slate-200 transition-colors cursor-pointer"
-                    title="Restablecer los 5 atributos originales"
                   >
                     <RotateCcw size={11} /> Por defecto
                   </button>
@@ -12581,58 +13076,87 @@ function GkFormModalPro({ initialData, users = [], onClose, onSave, theme, darkM
                 </div>
               )}
 
-              {/* Lista editable de Atributos */}
+              {/* Lista editable de Atributos con insignia de evolución en vivo */}
               <div className="space-y-2.5">
-                {currentSkills.map((skill, idx) => (
-                  <div
-                    key={idx}
-                    className="flex flex-wrap sm:flex-nowrap items-center gap-3 bg-slate-50 dark:bg-slate-900/90 px-4 py-3 rounded-2xl border border-slate-200/80 dark:border-slate-700 focus-within:border-[#272E61] dark:focus-within:border-sky-400 transition-colors"
-                  >
-                    {/* Campo de texto libre para renombrar el atributo */}
-                    <div className="flex items-center gap-2 w-full sm:w-44 shrink-0">
-                      <Edit2 size={12} className="text-slate-400 shrink-0" />
-                      <input
-                        type="text"
-                        value={skill.subject}
-                        maxLength={22}
-                        placeholder="Nombre atributo..."
-                        onChange={(e) => handleSkillNameChange(idx, e.target.value)}
-                        className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:border-[#272E61] dark:focus:border-sky-400 rounded-xl px-2.5 py-1.5 text-xs font-black uppercase tracking-wider text-[#272E61] dark:text-white outline-none transition-colors"
-                      />
-                    </div>
+                {currentSkills.map((skill, idx) => {
+                  const initVal = Number(baselineSkills[idx]?.A ?? skill.A) || 0;
+                  const actVal = Number(skill.A) || 0;
+                  const activeVal = skillEditMode === 'inicial' ? initVal : actVal;
+                  const delta = actVal - initVal;
 
-                    {/* Control deslizante */}
-                    <input
-                      type="range"
-                      min="0"
-                      max="100"
-                      value={skill.A}
-                      onChange={(e) => handleSkillScoreChange(idx, e.target.value)}
-                      className="flex-1 h-2 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-[#CB3524]"
-                    />
-
-                    {/* Nota editable también por número */}
-                    <input
-                      type="number"
-                      min="0"
-                      max="100"
-                      value={skill.A}
-                      onChange={(e) => handleSkillScoreChange(idx, e.target.value)}
-                      className="w-14 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-1 text-center text-sm font-black text-[#CB3524] dark:text-rose-400 outline-none tabular-nums"
-                    />
-
-                    {/* Eliminar atributo (si hay más de 3) */}
-                    <button
-                      type="button"
-                      disabled={currentSkills.length <= 3}
-                      onClick={() => handleRemoveSkill(idx)}
-                      className="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:bg-red-500/15 hover:text-[#CB3524] disabled:opacity-25 disabled:pointer-events-none transition-colors shrink-0 cursor-pointer"
-                      title={currentSkills.length <= 3 ? "Mínimo 3 atributos para formar la telaraña" : "Eliminar atributo"}
+                  return (
+                    <div
+                      key={idx}
+                      className={`flex flex-wrap sm:flex-nowrap items-center gap-3 px-4 py-3 rounded-2xl border transition-colors ${
+                        skillEditMode === 'inicial'
+                          ? 'bg-amber-50/70 dark:bg-amber-950/20 border-amber-300/80 dark:border-amber-500/40'
+                          : 'bg-slate-50 dark:bg-slate-900/90 border-slate-200/80 dark:border-slate-700 focus-within:border-[#272E61] dark:focus-within:border-sky-400'
+                      }`}
                     >
-                      <X size={14} />
-                    </button>
-                  </div>
-                ))}
+                      {/* Nombre editable del atributo */}
+                      <div className="flex items-center gap-2 w-full sm:w-40 shrink-0">
+                        <Edit2 size={12} className="text-slate-400 shrink-0" />
+                        <input
+                          type="text"
+                          value={skill.subject}
+                          maxLength={22}
+                          placeholder="Nombre atributo..."
+                          onChange={(e) => handleSkillNameChange(idx, e.target.value)}
+                          className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:border-[#272E61] dark:focus:border-sky-400 rounded-xl px-2.5 py-1.5 text-xs font-black uppercase tracking-wider text-[#272E61] dark:text-white outline-none transition-colors"
+                        />
+                      </div>
+
+                      {/* Barra deslizante */}
+                      <input
+                        type="range"
+                        min="0"
+                        max="100"
+                        value={activeVal}
+                        onChange={(e) => handleSkillScoreChange(idx, e.target.value)}
+                        className={`flex-1 h-2 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer ${
+                          skillEditMode === 'inicial' ? 'accent-amber-500' : 'accent-[#CB3524]'
+                        }`}
+                      />
+
+                      {/* Nota numérica activa */}
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={activeVal}
+                        onChange={(e) => handleSkillScoreChange(idx, e.target.value)}
+                        className={`w-14 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-1 text-center text-sm font-black outline-none tabular-nums ${
+                          skillEditMode === 'inicial' ? 'text-amber-600 dark:text-amber-300' : 'text-[#CB3524] dark:text-rose-400'
+                        }`}
+                      />
+
+                      {/* Píldora diferencial Ini -> Act */}
+                      <span
+                        className={`px-2 py-1 rounded-lg text-[10px] font-black tabular-nums shrink-0 min-w-[46px] text-center ${
+                          delta > 0
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                            : delta < 0
+                              ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                              : 'bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                        }`}
+                        title={`Foto Inicial: ${initVal} → Actual: ${actVal}`}
+                      >
+                        {delta > 0 ? `+${delta}` : delta === 0 ? '=' : delta}
+                      </span>
+
+                      {/* Eliminar atributo */}
+                      <button
+                        type="button"
+                        disabled={currentSkills.length <= 3}
+                        onClick={() => handleRemoveSkill(idx)}
+                        className="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:bg-red-500/15 hover:text-[#CB3524] disabled:opacity-25 disabled:pointer-events-none transition-colors shrink-0 cursor-pointer"
+                        title={currentSkills.length <= 3 ? "Mínimo 3 atributos para formar la telaraña" : "Eliminar atributo"}
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
