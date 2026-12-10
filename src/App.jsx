@@ -11526,17 +11526,25 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                   : rep.tipo === 'trimestral'
                     ? `${rep.trimestrePeriodo || '1º Trimestre'} · Temp. ${rep.trimTemporada || activeSeason}`
                     : rep.tipo === 'torneo' && rep.titulo
-                    ? rep.titulo
-                    : rep.tipo === 'partido' && rep.rival
-                      ? `vs ${rep.rival}`
-                      : (gk.team || 'Atlético de Madrid');
+                      ? rep.titulo
+                      : rep.tipo === 'partido' && rep.rival
+                        ? `vs ${rep.rival}`
+                        : (gk.team || 'Atlético de Madrid');
+
+                // Resolver Logo del Torneo (o Escudo Rival si es Informe de Partido)
+                const tournamentLogo = rep.tipo === 'torneo' ? (rep.logoTorneo || '') : '';
+                const matchRivalLogo = (rep.tipo === 'partido' && rep.rival && typeof resolveTournamentMatchShieldUrl === 'function')
+                  ? resolveTournamentMatchShieldUrl({ rival: rep.rival, rivalId: rep.rivalId }, rivals)
+                  : '';
+                const centerBadgeImg = tournamentLogo || matchRivalLogo;
 
                 return (
                   <div
                     key={rep.id}
-                    className="rounded-[1.75rem] p-5 bg-gradient-to-br from-[#1d3168] via-[#15244d] to-[#0e1938] text-white border border-sky-300/25 hover:border-sky-300/55 shadow-[inset_0_1px_1px_rgba(255,255,255,0.16),0_14px_32px_rgba(7,11,24,0.32)] hover:-translate-y-0.5 transition-all flex items-center justify-between gap-4"
+                    className="group rounded-[1.75rem] p-5 bg-gradient-to-br from-[#1d3168] via-[#15244d] to-[#0e1938] text-white border border-sky-300/25 hover:border-sky-300/55 shadow-[inset_0_1px_1px_rgba(255,255,255,0.16),0_14px_32px_rgba(7,11,24,0.32)] hover:-translate-y-0.5 transition-all flex items-center justify-between gap-3.5"
                   >
-                    <div className="flex items-center gap-3.5 min-w-0">
+                    {/* Izquierda: Foto Portero + Info del Informe */}
+                    <div className="flex items-center gap-3.5 min-w-0 flex-1">
                       <div className="w-14 h-14 rounded-2xl bg-gradient-to-b from-[#33589e] via-[#223d72] to-[#132347] border border-sky-300/35 overflow-hidden shrink-0 shadow-md">
                         <img
                           src={gk.photoUrl || `https://api.dicebear.com/7.x/avataaars/svg?seed=${gk.name}`}
@@ -11546,11 +11554,16 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                         />
                       </div>
 
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5 mb-1">
                           <span className={`px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border ${meta.badge}`}>
                             {meta.label}
                           </span>
+                          {rep.tipo === 'torneo' && rep.posFinalTorneo && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-300/35 text-[9px] font-black uppercase tracking-wider text-amber-200">
+                              {rep.posFinalTorneo}
+                            </span>
+                          )}
                           {rep.isDraft && (
                             <span className="px-2 py-0.5 rounded-full bg-amber-500/25 border border-amber-400/40 text-[9px] font-black uppercase tracking-wider text-amber-200">
                               Borrador
@@ -11561,36 +11574,59 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                         <div className="font-extrabold text-sm sm:text-base text-white truncate">
                           {gk.name}
                         </div>
-                        <div className="text-[11px] font-semibold text-slate-300 truncate mt-0.5">
+                        <div className="text-[11px] font-semibold text-slate-300 truncate mt-0.5" title={`${contextSub} · ${fStr}`}>
                           {contextSub} · <span className="text-sky-300 font-bold tabular-nums">{fStr}</span>
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {!rep.isDraft && (
-                        <button
-                          onClick={() => exportarInformePDFVectorial(gk, rep, darkMode, showNotification, matches, rivals, activeSeason)}
-                          className="w-9 h-9 rounded-full bg-sky-500/20 hover:bg-sky-500/40 border border-sky-400/35 text-sky-200 hover:text-white flex items-center justify-center transition-colors"
-                          title="Descargar PDF Oficial"
+                    {/* Derecha: Medallón Perla con Logo del Torneo + Botones de Acción */}
+                    <div className="flex items-center gap-3 shrink-0">
+                      {centerBadgeImg ? (
+                        <div
+                          className="w-12 h-12 rounded-2xl bg-gradient-to-b from-white via-slate-50 to-slate-200/95 border border-white/90 ring-4 ring-white/[0.08] p-1.5 flex items-center justify-center shadow-[0_8px_18px_rgba(0,0,0,0.32),inset_0_1px_1px_#ffffff] group-hover:scale-105 transition-transform shrink-0"
+                          title={rep.titulo || rep.rival || 'Competición'}
                         >
-                          <Download size={15} />
+                          <img
+                            src={centerBadgeImg}
+                            alt={rep.titulo || 'Logo'}
+                            className="w-full h-full object-contain drop-shadow-[0_2px_3px_rgba(15,23,42,0.2)]"
+                          />
+                        </div>
+                      ) : rep.tipo === 'torneo' ? (
+                        <div
+                          className="w-12 h-12 rounded-2xl bg-amber-400/12 border border-amber-300/30 flex items-center justify-center text-amber-300 shadow-inner shrink-0"
+                          title={rep.titulo || 'Torneo'}
+                        >
+                          <Trophy size={20} />
+                        </div>
+                      ) : null}
+
+                      <div className="flex items-center gap-1.5">
+                        {!rep.isDraft && (
+                          <button
+                            onClick={() => exportarInformePDFVectorial(gk, rep, darkMode, showNotification, matches, rivals, activeSeason)}
+                            className="w-9 h-9 rounded-full bg-sky-500/20 hover:bg-sky-500/40 border border-sky-400/35 text-sky-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                            title="Descargar PDF Oficial"
+                          >
+                            <Download size={15} />
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handleEdit(rep)}
+                          className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-slate-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                          title="Editar informe"
+                        >
+                          <Edit2 size={14} />
                         </button>
-                      )}
-                      <button
-                        onClick={() => handleEdit(rep)}
-                        className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-slate-200 hover:text-white flex items-center justify-center transition-colors"
-                        title="Editar informe"
-                      >
-                        <Edit2 size={14} />
-                      </button>
-                      <button
-                        onClick={() => onDelete(rep.id)}
-                        className="w-9 h-9 rounded-full bg-red-500/15 hover:bg-red-500/35 border border-red-400/25 text-red-300 hover:text-white flex items-center justify-center transition-colors"
-                        title="Eliminar informe"
-                      >
-                        <X size={15} />
-                      </button>
+                        <button
+                          onClick={() => onDelete(rep.id)}
+                          className="w-9 h-9 rounded-full bg-red-500/15 hover:bg-red-500/35 border border-red-400/25 text-red-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                          title="Eliminar informe"
+                        >
+                          <X size={15} />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
