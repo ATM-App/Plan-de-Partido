@@ -4904,6 +4904,7 @@ export default function App() {
   const [isStatsModalOpen, setIsStatsModalOpen] = useState(false);
   const [isMatchPlanModalOpen, setIsMatchPlanModalOpen] = useState(false);
   const [isAddSeasonModalOpen, setIsAddSeasonModalOpen] = useState(false);
+  const [isPromotionModalOpen, setIsPromotionModalOpen] = useState(false);
   const [exportTrigger, setExportTrigger] = useState(0);
 
   const [viewLockerRoom, setViewLockerRoom] = useState(false);
@@ -5025,6 +5026,12 @@ export default function App() {
       return assigned === 'all' || assigned === appUser?.id;
     });
   }, [goalkeepers, role, appUser, staffAllowedTeams]);
+
+  // Porteros actualmente en plantilla activa (excluye bajas en Inicio, Rotación, Comparador y nuevas convocatorias)
+  const activeVisibleGoalkeepers = useMemo(() => {
+    return visibleGoalkeepers.filter(gk => gk.status !== 'inactive');
+  }, [visibleGoalkeepers]);
+
 
   const currentSeasonMatches = useMemo(() => {
     const seasonMatches = matches.filter(m => m.season === activeSeason || (!m.season && activeSeason === '2026/27'));
@@ -5170,6 +5177,81 @@ export default function App() {
       showNotification("Estadísticas actualizadas con éxito");
       setIsStatsModalOpen(false);
     } catch(e) { showNotification("Error al guardar estadísticas", "error"); }
+  };
+
+  const handleToggleGkStatus = async (gk, customReason = 'Baja deportiva / Fin de etapa') => {
+    if (!db || !gk?.id) return;
+    const willBeActive = gk.status === 'inactive';
+    const payload = willBeActive
+      ? { status: 'active', inactiveDate: '', inactiveReason: '' }
+      : { status: 'inactive', inactiveDate: getLocalTodayStr(), inactiveReason: customReason };
+
+    try {
+      await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'goalkeepers', gk.id), payload, { merge: true });
+      showNotification(willBeActive ? `${gk.name} reactivado en plantilla` : `${gk.name} movido a Histórico / Bajas`);
+    } catch (e) {
+      showNotification("Error al actualizar el estado del portero", "error");
+    }
+  };
+
+  const handleExecuteSeasonPromotion = async ({ nextSeason, decisions, snapSkillsAsInitial, activateNewSeason }) => {
+    if (!db) return;
+    try {
+      const today = getLocalTodayStr();
+      const currentYr = new Date().getFullYear();
+      const ops = [];
+
+      Object.entries(decisions).forEach(([gkId, dec]) => {
+        const gk = goalkeepers.find(g => g.id === gkId);
+        if (!gk || !dec || dec.action === 'ignore') return;
+
+        const gkRef = doc(db, 'artifacts', appId, 'public', 'data', 'goalkeepers', gkId);
+        const currentSkills = (Array.isArray(gk.skills) && gk.skills.length >= 3)
+          ? gk.skills.map(s => ({ ...s }))
+          : DUMMY_GOALKEEPER.skills.map(s => ({ ...s }));
+
+        if (dec.action === 'baja') {
+          ops.push(setDoc(gkRef, {
+            status: 'inactive',
+            inactiveDate: today,
+            inactiveReason: dec.reason || `Fin de etapa · Cierre Temp. ${activeSeason}`
+          }, { merge: true }));
+        } else if (dec.action === 'promote') {
+          const parsedBirth = parseInt(gk.birthYear);
+          const updatedAge = (!isNaN(parsedBirth) && parsedBirth > 1950) ? (currentYr - parsedBirth) : (gk.age || '');
+          const updatePayload = {
+            status: 'active',
+            inactiveDate: '',
+            inactiveReason: '',
+            team: dec.targetTeam || gk.team,
+            age: updatedAge,
+            stats: {
+              minutes: 0, starts: 0, subs: 0, goalsConceded: 0, cleanSheets: 0,
+              penaltiesSaved: 0, penaltiesFaced: 0, teamMatches: 0,
+              calledUpMatches: 0, playedMatches: 0, teamMinutes: 0
+            }
+          };
+          if (snapSkillsAsInitial) {
+            updatePayload.initialSkills = currentSkills;
+          }
+          ops.push(setDoc(gkRef, updatePayload, { merge: true }));
+        }
+      });
+
+      await Promise.all(ops);
+
+      if (nextSeason && nextSeason.trim() !== '') {
+        const cleanSeason = nextSeason.trim();
+        setAvailableSeasons(prev => Array.from(new Set([...prev, cleanSeason])).sort().reverse());
+        if (activateNewSeason) setActiveSeason(cleanSeason);
+      }
+
+      setIsPromotionModalOpen(false);
+      showNotification(`¡Promoción a Temporada ${nextSeason} completada con éxito!`);
+    } catch (err) {
+      console.error("Error en promoción de temporada:", err);
+      showNotification("Error al ejecutar la promoción de temporada", "error");
+    }
   };
 
   const handleDeleteDoc = async (collectionName, id) => {
@@ -5381,7 +5463,7 @@ export default function App() {
     switch (currentModule) {
       case 'inicio': return (
         <ModuleInicio 
-          gks={visibleGoalkeepers} 
+          gks={activeVisibleGoalkeepers} 
           matches={currentSeasonMatches} 
           rivals={visibleRivals} 
           theme={theme} 
@@ -5413,6 +5495,8 @@ export default function App() {
           onNew={() => { setEditingGk(null); setIsGkFormOpen(true); }} 
           onEdit={(gk) => { setEditingGk(gk); setIsGkFormOpen(true); }} 
           onDelete={(id) => handleDeleteDoc('goalkeepers', id)} 
+          onToggleStatus={handleToggleGkStatus}
+          onOpenPromotion={() => setIsPromotionModalOpen(true)}
           theme={theme} 
           darkMode={darkMode} 
           isDataLoading={isDataLoading} 
@@ -5420,7 +5504,7 @@ export default function App() {
       );
       case 'partidos': return <ModulePartidos matches={currentSeasonMatches} rivals={visibleRivals} gks={visibleGoalkeepers} role={role} onNew={() => { setEditingMatch(null); setIsMatchFormOpen(true); }} onEdit={(match) => { setEditingMatch(match); setIsMatchFormOpen(true); }} onDelete={(id) => handleDeleteDoc('matches', id)} theme={theme} darkMode={darkMode} isDataLoading={isDataLoading} />;
       case 'rivales': return <ModuleRivales rivals={visibleRivals} matches={currentSeasonMatches} allMatches={matches} role={role} onNew={() => {setEditingRival(null); setIsRivalFormOpen(true);}} onEdit={(rival) => {setEditingRival(rival); setIsRivalFormOpen(true);}} onDelete={(id) => handleDeleteDoc('rivals', id)} onUnify={handleUnifyRivals} theme={theme} darkMode={darkMode} isDataLoading={isDataLoading} />;
-      case 'comparador': return <ModuleComparador gks={visibleGoalkeepers} matches={currentSeasonMatches} activeSeason={activeSeason} theme={theme} darkMode={darkMode} />;
+      case 'comparador': return <ModuleComparador gks={activeVisibleGoalkeepers} matches={currentSeasonMatches} activeSeason={activeSeason} theme={theme} darkMode={darkMode} />;
       case 'ajustes': return <ModuleAjustes users={usersList} currentUserData={currentUserData} role={role} onNewUser={() => {setEditingUser(null); setIsUserFormOpen(true);}} onEditUser={(u) => {setEditingUser(u); setIsUserFormOpen(true);}} onSaveProfile={handleSaveProfile} onBackup={downloadBackup} theme={theme} darkMode={darkMode} />;
       case 'informes': return <ModuleInformes gks={visibleGoalkeepers} matches={currentSeasonMatches} rivals={visibleRivals} activeSeason={activeSeason} theme={theme} darkMode={darkMode} role={role} existingReports={visibleInformes} onSave={async (data) => { if (role === 'staff') return null; const id = await handleSaveDoc('informes', data, !data.id, data.isDraft ? "Borrador guardado" : "Informe finalizado"); if (id && !data.id) data.id = id; return id; }} onDelete={(id) => { if (role !== 'staff') handleDeleteDoc('informes', id); }} showNotification={showNotification} />;
       default: return <ModuleInicio gks={visibleGoalkeepers} matches={currentSeasonMatches} rivals={visibleRivals} theme={theme} setModule={setCurrentModule} darkMode={darkMode} isDataLoading={isDataLoading} currentUserData={currentUserData} viewLockerRoom={viewLockerRoom} setViewLockerRoom={setViewLockerRoom} onOpenLockerPlan={(gk) => setLockerSelectedGk(gk)} role={role} showNotification={showNotification} />;
@@ -5721,14 +5805,34 @@ export default function App() {
         {/* Modal de Usuario INTACTO */}
         {isUserFormOpen && <UserFormModal initialData={editingUser} onClose={() => setIsUserFormOpen(false)} onSave={(data) => handleSaveDoc('users', data, !editingUser, "Usuario guardado").then(()=>setIsUserFormOpen(false))} theme={theme} />}
         
-        {/* --- MODAL DE PARTIDO CON LOS RIVALES FILTRADOS --- */}
-        {isMatchFormOpen && <MatchFormModal initialData={editingMatch} rivals={visibleRivals} gks={visibleGoalkeepers} activeSeason={activeSeason} onClose={() => setIsMatchFormOpen(false)} onSave={(data) => handleSaveDoc('matches', data, !editingMatch, "Partido guardado").then(()=>setIsMatchFormOpen(false))} theme={theme} darkMode={darkMode} />}
+        {/* --- MODAL DE PARTIDO CON LOS RIVALES Y PORTEROS ACTIVOS FILTRADOS --- */}
+        {isMatchFormOpen && (
+          <MatchFormModal
+            initialData={editingMatch}
+            rivals={visibleRivals}
+            gks={visibleGoalkeepers.filter(g => g.status !== 'inactive' || editingMatch?.goalkeeperIds?.includes(g.id))}
+            activeSeason={activeSeason}
+            onClose={() => setIsMatchFormOpen(false)}
+            onSave={(data) => handleSaveDoc('matches', data, !editingMatch, "Partido guardado").then(() => setIsMatchFormOpen(false))}
+            theme={theme}
+            darkMode={darkMode}
+          />
+        )}
         
-        {/* MODALES DE EDICIÓN DEL REPORTE */}
+        {/* MODALES DE EDICIÓN DEL REPORTE Y PROMOCIÓN DE TEMPORADA */}
         {isTechDecModalOpen && <TechDecisionModal initialData={selectedGk} onClose={() => setIsTechDecModalOpen(false)} onSave={handleSaveTechDecision} theme={theme} />}
         {isStatsModalOpen && <GkStatsModal initialData={selectedGk} onClose={() => setIsStatsModalOpen(false)} onSave={handleSaveStats} theme={theme} />}
         {isMatchPlanModalOpen && <MatchPlanModal initialData={selectedGk} onClose={() => setIsMatchPlanModalOpen(false)} onSave={handleSaveMatchPlan} theme={theme} />}
         {isAddSeasonModalOpen && <AddSeasonModal onClose={() => setIsAddSeasonModalOpen(false)} onSave={(newSeason) => { setAvailableSeasons(prev => Array.from(new Set([...prev, newSeason])).sort().reverse()); setActiveSeason(newSeason); setIsAddSeasonModalOpen(false); }} theme={theme} />}
+        {isPromotionModalOpen && role === 'admin' && (
+          <SeasonPromotionModal
+            gks={goalkeepers.filter(g => g.status !== 'inactive')}
+            activeSeason={activeSeason}
+            theme={theme}
+            onClose={() => setIsPromotionModalOpen(false)}
+            onConfirm={handleExecuteSeasonPromotion}
+          />
+        )}
 
         {/* MODAL INMERSIVO DE PLAN DE PARTIDO DESDE EL VESTUARIO VIRTUAL */}
         {lockerSelectedGk && (
@@ -8480,7 +8584,8 @@ function InicioAnalyticsSection({ gks = [], matches = [], theme, onSelectGk, tea
 // ==========================================
 // TARJETA SCOUTING VISION OS CON MINI RADAR
 // ==========================================
-function GkScoutingCard({ gk, matches = [], role, onSelect, onEdit, onDelete }) {
+function GkScoutingCard({ gk, matches = [], role, onSelect, onEdit, onDelete, onToggleStatus }) {
+  const isInactive = gk.status === 'inactive';
   // 1. Cálculo automático e instantáneo desde el calendario (incluye partidos jugados hoy mismo)
   const todayStr = getLocalTodayStr();
   const normalizeStr = (str) => (str || '').toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
@@ -8577,22 +8682,43 @@ function GkScoutingCard({ gk, matches = [], role, onSelect, onEdit, onDelete }) 
             </span>
           </div>
 
-          {/* Píldoras de Equipo, Competición y Edición */}
+          {/* Píldoras de Equipo, Estado de Baja y Edición / Reactivación */}
           <div className="flex flex-wrap items-center gap-2 mt-3">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-semibold text-slate-200">
               <img src={ESCUDO_ATM_URL} alt="" className="w-3.5 h-3.5 object-contain" />
               {gk.team || 'Atleti'}
             </span>
-            <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-[11px] font-semibold text-slate-300 truncate max-w-[140px]">
-              {gk.league || 'RFFM'}
-            </span>
+
+            {isInactive ? (
+              <span
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-[10px] font-black uppercase tracking-wider text-amber-200"
+                title={gk.inactiveReason || 'Baja del club'}
+              >
+                BAJA {gk.inactiveDate ? `· ${formatDate(gk.inactiveDate)}` : ''}
+              </span>
+            ) : (
+              <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-[11px] font-semibold text-slate-300 truncate max-w-[140px]">
+                {gk.league || 'RFFM'}
+              </span>
+            )}
+
+            {isInactive && onToggleStatus && role !== 'staff' && (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); onToggleStatus(gk); }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-[10px] font-black uppercase tracking-wider text-emerald-300 hover:text-white transition-colors cursor-pointer"
+                title="Reactivar portero en la plantilla actual"
+              >
+                <RotateCcw size={11} /> Reactivar
+              </button>
+            )}
 
             {onEdit && role !== 'staff' && (
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); onEdit(gk); }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/25 text-[10px] font-bold text-sky-300 hover:text-white transition-colors"
-                title="Editar portero"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/25 text-[10px] font-bold text-sky-300 hover:text-white transition-colors cursor-pointer"
+                title="Editar ficha o estado en el club"
               >
                 <Edit2 size={11} /> Editar
               </button>
@@ -8601,13 +8727,18 @@ function GkScoutingCard({ gk, matches = [], role, onSelect, onEdit, onDelete }) 
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); onDelete(gk.id); }}
-                className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-red-500/15 hover:bg-red-500/35 border border-red-400/25 text-red-400 hover:text-white transition-colors"
-                title="Borrar portero"
+                className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-red-500/15 hover:bg-red-500/35 border border-red-400/25 text-red-400 hover:text-white transition-colors cursor-pointer"
+                title="Eliminar definitivamente de la base de datos"
               >
                 <X size={12} />
               </button>
             )}
           </div>
+          {isInactive && gk.inactiveReason && (
+            <p className="text-[10px] font-bold text-amber-200/80 mt-1.5 truncate">
+              Motivo: {gk.inactiveReason}
+            </p>
+          )}
         </div>
 
         {/* Mini Radar SVG Evolutivo (Foto Inicial punteada ámbar + Actual azul brillante) */}
@@ -8715,37 +8846,71 @@ function GkScoutingCard({ gk, matches = [], role, onSelect, onEdit, onDelete }) 
   );
 }
 
-function ModulePorteros({ gks, matches = [], activeSeason, role, onSelect, onNew, onEdit, onDelete, isDataLoading }) {
-  if (isDataLoading) return <div className="grid grid-cols-1 lg:grid-cols-2 gap-6"><SkeletonCard/><SkeletonCard/></div>;
+function ModulePorteros({ gks, matches = [], activeSeason, role, onSelect, onNew, onEdit, onDelete, onToggleStatus, onOpenPromotion, isDataLoading }) {
+  const [statusView, setStatusView] = useState('active'); // 'active' | 'inactive'
+
+  if (isDataLoading) return <div className="grid grid-cols-1 lg:grid-cols-2 gap-6"><SkeletonCard /><SkeletonCard /></div>;
+
+  const activeGks = gks.filter(g => g.status !== 'inactive');
+  const inactiveGks = gks.filter(g => g.status === 'inactive');
+  const displayedGks = statusView === 'inactive' ? inactiveGks : activeGks;
 
   return (
     <div className="space-y-6">
-      {/* Cabecera limpia estilo visionOS */}
-      <div className="rounded-[1.75rem] p-5 sm:p-6 bg-gradient-to-r from-[#142042] via-[#101936] to-[#1a1635] text-white border border-white/15 shadow-[0_15px_35px_rgba(10,16,41,0.25)] flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+      {/* Cabecera limpia estilo visionOS con Pestañas Activos / Bajas + Promoción de Temporada */}
+      <div className="rounded-[1.75rem] p-5 sm:p-6 bg-gradient-to-r from-[#142042] via-[#101936] to-[#1a1635] text-white border border-white/15 shadow-[0_15px_35px_rgba(10,16,41,0.25)] flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
         <div>
           <h2 className="text-sm sm:text-base font-black uppercase tracking-wider text-white">
             Tus Porteros · Planificación del Plantel
           </h2>
           <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400 mt-1">
-            Departamento de Porteros · Atlético de Madrid
+            Departamento de Porteros · Atlético de Madrid {activeSeason ? `· Temp. ${activeSeason}` : ''}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
-          <span className="px-3.5 py-2 rounded-full bg-sky-500/15 border border-sky-400/25 text-[11px] font-bold text-sky-300">
-            {gks.length} en Plantilla
-          </span>
+        <div className="flex flex-wrap items-center gap-2.5 w-full xl:w-auto">
+          {/* Selector En Plantilla vs Histórico / Bajas */}
+          <div className="flex items-center bg-black/30 p-1 rounded-full border border-white/15">
+            <button
+              type="button"
+              onClick={() => setStatusView('active')}
+              className={`px-3.5 py-1.5 rounded-full text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                statusView === 'active'
+                  ? 'bg-sky-500 text-white shadow-md'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              En Plantilla ({activeGks.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusView('inactive')}
+              className={`px-3.5 py-1.5 rounded-full text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                statusView === 'inactive'
+                  ? 'bg-amber-500 text-slate-950 shadow-md'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Histórico / Bajas ({inactiveGks.length})
+            </button>
+          </div>
 
-          {activeSeason && (
-            <span className="px-3.5 py-2 rounded-full bg-white/8 border border-white/15 text-[11px] font-bold text-slate-200">
-              Temp. {activeSeason}
-            </span>
+          {role === 'admin' && onOpenPromotion && (
+            <button
+              type="button"
+              onClick={onOpenPromotion}
+              className="flex items-center justify-center gap-1.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 px-4 py-2 rounded-full font-black text-[11px] uppercase tracking-wider transition-all shadow-lg shadow-amber-500/20 cursor-pointer"
+              title="Asistente de cambio de temporada, promoción automática de categorías y archivo de bajas"
+            >
+              <Zap size={14} /> Promoción Temporada
+            </button>
           )}
 
           {role === 'admin' && (
             <button
+              type="button"
               onClick={onNew}
-              className="flex items-center justify-center gap-1.5 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white px-4 py-2 rounded-full font-black text-[11px] uppercase tracking-wider transition-all shadow-lg shadow-red-600/25"
+              className="flex items-center justify-center gap-1.5 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white px-4 py-2 rounded-full font-black text-[11px] uppercase tracking-wider transition-all shadow-lg shadow-red-600/25 cursor-pointer"
             >
               <Plus size={14} /> Añadir Portero
             </button>
@@ -8753,9 +8918,17 @@ function ModulePorteros({ gks, matches = [], activeSeason, role, onSelect, onNew
         </div>
       </div>
 
+      {statusView === 'inactive' && inactiveGks.length > 0 && (
+        <div className="rounded-2xl px-4 py-3 bg-amber-500/10 border border-amber-500/25 flex items-center justify-between gap-3 text-xs font-bold text-amber-800 dark:text-amber-200">
+          <span>
+            Archivo Histórico: estos porteros no aparecen en convocatorias nuevas, rotaciones ni comparativas actuales, pero conservan intactos sus partidos e informes pasados.
+          </span>
+        </div>
+      )}
+
       {/* Grid directo de Tarjetas Scouting */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {gks.map(gk => (
+        {displayedGks.map(gk => (
           <GkScoutingCard
             key={gk.id}
             gk={gk}
@@ -8764,11 +8937,14 @@ function ModulePorteros({ gks, matches = [], activeSeason, role, onSelect, onNew
             onSelect={() => onSelect(gk.id)}
             onEdit={onEdit}
             onDelete={onDelete}
+            onToggleStatus={onToggleStatus}
           />
         ))}
-        {gks.length === 0 && (
+        {displayedGks.length === 0 && (
           <div className="col-span-full py-20 text-center text-slate-400 font-black uppercase tracking-widest border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-[2rem]">
-            No hay porteros asignados.
+            {statusView === 'inactive'
+              ? 'No hay porteros registrados en el histórico de bajas.'
+              : 'No hay porteros activos en plantilla.'}
           </div>
         )}
       </div>
@@ -11914,9 +12090,9 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                     required
                   >
                     <option value="" className="text-slate-900">-- Seleccionar portero de la plantilla --</option>
-                    {gks && gks.length > 0 ? gks.map(g => (
+                    {gks && gks.length > 0 ? gks.filter(g => g.status !== 'inactive' || g.id === porteroSeleccionado).map(g => (
                       <option key={g.id} value={g.id} className="text-slate-900">
-                        {g.name.toUpperCase()} ({g.team})
+                        {g.name.toUpperCase()} ({g.team}){g.status === 'inactive' ? ' · [BAJA]' : ''}
                       </option>
                     )) : null}
                   </select>
@@ -13410,6 +13586,70 @@ function GkFormModalPro({ initialData, users = [], onClose, onSave, theme, darkM
                 </div>
               </div>
 
+              {/* ESTADO EN EL CLUB: EN PLANTILLA VS CAUSA BAJA */}
+              <div className="rounded-2xl p-4 bg-slate-50 dark:bg-slate-900/75 border border-slate-200 dark:border-slate-700 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-[10px] font-black uppercase tracking-widest text-[#272E61] dark:text-sky-300">
+                    Estado Deportivo en el Club
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setFormData(prev => ({ ...prev, status: 'active', inactiveDate: '', inactiveReason: '' }))}
+                      className={`px-3.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all cursor-pointer ${
+                        formData.status !== 'inactive'
+                          ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                          : 'bg-white dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      🟢 En Plantilla (Activo)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFormData(prev => ({
+                        ...prev,
+                        status: 'inactive',
+                        inactiveDate: prev.inactiveDate || getLocalTodayStr(),
+                        inactiveReason: prev.inactiveReason || 'Baja deportiva / Salida del club'
+                      }))}
+                      className={`px-3.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all cursor-pointer ${
+                        formData.status === 'inactive'
+                          ? 'bg-[#CB3524] text-white border-[#CB3524] shadow-sm'
+                          : 'bg-white dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      🔴 Causa Baja del Club
+                    </button>
+                  </div>
+                </div>
+
+                {formData.status === 'inactive' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-2 border-t border-slate-200/80 dark:border-slate-700 animate-in fade-in duration-200">
+                    <div className="sm:col-span-5">
+                      <label className={labelCls}>Fecha de la Baja</label>
+                      <input
+                        type="date"
+                        name="inactiveDate"
+                        value={formData.inactiveDate || getLocalTodayStr()}
+                        onChange={handleChange}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div className="sm:col-span-7">
+                      <label className={labelCls}>Motivo de la Baja</label>
+                      <input
+                        type="text"
+                        name="inactiveReason"
+                        value={formData.inactiveReason || ''}
+                        onChange={handleChange}
+                        placeholder="Ej: Baja federativa, Cesión, Paso a Infantil..."
+                        className={inputCls}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {trainersList.length > 0 && (
                 <div className="pt-2">
                   <label className={labelCls}>Visibilidad para Entrenadores</label>
@@ -13743,6 +13983,276 @@ function GkFormModalPro({ initialData, users = [], onClose, onSave, theme, darkM
               className="inline-flex items-center gap-2 px-7 py-3 rounded-2xl bg-gradient-to-r from-[#CB3524] to-[#E02424] hover:from-[#b52c1d] hover:to-[#CB3524] text-white text-xs font-black uppercase tracking-widest shadow-lg shadow-[#CB3524]/25 transition-all cursor-pointer"
             >
               <CheckCircle2 size={15} /> Guardar
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+// ==========================================
+// ASISTENTE DE PROMOCIÓN DE TEMPORADA EN 1 CLIC (VISION OS · SOLO ADMIN)
+// ==========================================
+function SeasonPromotionModal({ gks = [], activeSeason = '2026/27', theme, onClose, onConfirm }) {
+  // Calcula automáticamente el siguiente curso (ej: 2026/27 -> 2027/28)
+  const computeNextSeasonStr = (cur = '') => {
+    const match = String(cur).match(/^(\d{4})[\/\-](\d{2,4})$/);
+    if (!match) return '2027/28';
+    const y1 = parseInt(match[1], 10) + 1;
+    const y2Full = y1 + 1;
+    const y2Str = match[2].length === 2 ? String(y2Full).slice(-2) : String(y2Full);
+    return `${y1}/${y2Str}`;
+  };
+
+  // Sugerencia automática de salto de categoría según escalera de cantera
+  const suggestPromotionForTeam = (teamRaw = '') => {
+    const t = String(teamRaw || '').toUpperCase().trim();
+    if (t === 'PREBENJAMÍN A') return { action: 'promote', targetTeam: 'BENJAMÍN B', reason: '' };
+    if (t === 'BENJAMÍN B') return { action: 'promote', targetTeam: 'BENJAMÍN A', reason: '' };
+    if (t === 'BENJAMÍN A') return { action: 'promote', targetTeam: 'ALEVÍN A', reason: '' };
+    if (t === 'ALEVÍN A') return { action: 'baja', targetTeam: 'ALEVÍN A', reason: `Promoción a Infantil (F11) · Fin etapa ${activeSeason}` };
+    return { action: 'promote', targetTeam: TEAMS_LIST[0] || 'ALEVÍN A', reason: '' };
+  };
+
+  const [nextSeason, setNextSeason] = useState(() => computeNextSeasonStr(activeSeason));
+  const [snapSkillsAsInitial, setSnapSkillsAsInitial] = useState(true);
+  const [activateNewSeason, setActivateNewSeason] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const sortedGks = useMemo(() => {
+    return [...gks].sort((a, b) => {
+      const idxA = TEAMS_LIST.indexOf((a.team || '').toUpperCase());
+      const idxB = TEAMS_LIST.indexOf((b.team || '').toUpperCase());
+      const orderA = idxA === -1 ? 99 : idxA;
+      const orderB = idxB === -1 ? 99 : idxB;
+      if (orderA !== orderB) return orderA - orderB;
+      return (a.name || '').localeCompare(b.name || '');
+    });
+  }, [gks]);
+
+  const [decisions, setDecisions] = useState(() => {
+    const map = {};
+    sortedGks.forEach(gk => {
+      map[gk.id] = suggestPromotionForTeam(gk.team);
+    });
+    return map;
+  });
+
+  const updateDecision = (gkId, patch) => {
+    setDecisions(prev => ({
+      ...prev,
+      [gkId]: { ...(prev[gkId] || {}), ...patch }
+    }));
+  };
+
+  const promoteCount = Object.values(decisions).filter(d => d?.action === 'promote').length;
+  const bajaCount = Object.values(decisions).filter(d => d?.action === 'baja').length;
+
+  const handleRunPromotion = async () => {
+    if (!nextSeason.trim()) return;
+    const msg = `¿Confirmas ejecutar la Promoción a la Temporada ${nextSeason}?\n\n• ${promoteCount} porteros promocionarán / continuarán en plantilla.\n• ${bajaCount} porteros pasarán al Histórico de Bajas.\n${snapSkillsAsInitial ? '• El Perfil Actual quedará fijado como la nueva Foto Inicial de septiembre.\n' : ''}• Todos los partidos e informes de ${activeSeason} quedarán guardados intactos en su temporada.`;
+    if (!window.confirm(msg)) return;
+
+    setIsSubmitting(true);
+    await onConfirm({ nextSeason, decisions, snapSkillsAsInitial, activateNewSeason });
+    setIsSubmitting(false);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#090f26]/85 backdrop-blur-md p-3 sm:p-5 no-print animate-in fade-in duration-200">
+      <div className={`w-full max-w-4xl rounded-[2.25rem] border ${theme.border} bg-[#f4f6fc] dark:bg-[#16204a] shadow-2xl flex flex-col max-h-[92vh] overflow-hidden`}>
+        
+        {/* Cabecera Corporativa visionOS */}
+        <div className="px-6 sm:px-8 py-5 bg-gradient-to-r from-[#142042] via-[#101936] to-[#1a1635] text-white flex items-center justify-between gap-4 shrink-0">
+          <div className="flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-2xl bg-amber-400/20 border border-amber-300/40 flex items-center justify-center text-amber-300 shrink-0 shadow-inner">
+              <Zap size={21} />
+            </div>
+            <div>
+              <h2 className="text-base sm:text-xl font-black italic tracking-tight uppercase text-white leading-none">
+                Asistente de Promoción de Temporada en 1 Clic
+              </h2>
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-blue-200/80 mt-1">
+                Transición oficial {activeSeason} → {nextSeason} · Salto de categoría, Foto Inicial y Bajas
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-9 h-9 rounded-full bg-white/10 hover:bg-red-500/35 text-white/80 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        {/* Panel Superior de Configuración Global del Nuevo Curso */}
+        <div className="px-6 sm:px-8 py-4 bg-white dark:bg-[#11193b] border-b border-slate-200/80 dark:border-white/10 grid grid-cols-1 md:grid-cols-12 gap-4 items-center shrink-0">
+          <div className="md:col-span-4">
+            <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">
+              Nueva Temporada Destino
+            </label>
+            <input
+              type="text"
+              value={nextSeason}
+              onChange={(e) => setNextSeason(e.target.value)}
+              placeholder="Ej: 2027/28"
+              className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-white/15 rounded-xl px-3.5 py-2 text-sm font-black text-[#272E61] dark:text-white outline-none focus:border-[#272E61] dark:focus:border-sky-400"
+            />
+          </div>
+
+          <div className="md:col-span-8 flex flex-col gap-2">
+            <label className="flex items-center gap-2.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={snapSkillsAsInitial}
+                onChange={(e) => setSnapSkillsAsInitial(e.target.checked)}
+                className="w-4 h-4 rounded accent-[#CB3524] cursor-pointer"
+              />
+              <span className="text-xs font-bold text-[#272E61] dark:text-blue-100">
+                Fijar el <strong className="font-black">Perfil Actual</strong> de junio como nueva <strong className="font-black text-amber-600 dark:text-amber-300">Foto Inicial</strong> de septiembre
+              </span>
+            </label>
+
+            <label className="flex items-center gap-2.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={activateNewSeason}
+                onChange={(e) => setActivateNewSeason(e.target.checked)}
+                className="w-4 h-4 rounded accent-[#272E61] cursor-pointer"
+              />
+              <span className="text-xs font-bold text-slate-600 dark:text-blue-200/85">
+                Crear y dejar activa automáticamente la temporada <strong className="font-black">{nextSeason || 'nueva'}</strong> al terminar
+              </span>
+            </label>
+          </div>
+        </div>
+
+        {/* Lista de Porteros con Destino Individual Editable */}
+        <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-3 custom-scrollbar">
+          {sortedGks.length === 0 ? (
+            <div className="py-14 text-center text-slate-400 font-black uppercase tracking-widest text-xs">
+              No hay porteros activos para promocionar.
+            </div>
+          ) : (
+            sortedGks.map((gk) => {
+              const dec = decisions[gk.id] || { action: 'promote', targetTeam: gk.team, reason: '' };
+              const isBaja = dec.action === 'baja';
+
+              return (
+                <div
+                  key={gk.id}
+                  className={`rounded-2xl p-4 border transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 ${
+                    isBaja
+                      ? 'bg-rose-950/20 dark:bg-rose-950/30 border-rose-400/35'
+                      : 'bg-gradient-to-r from-[#272E61] to-[#1e2759] text-white border-sky-300/25 shadow-md'
+                  }`}
+                >
+                  {/* Identidad + Categoría Actual */}
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={gk.photoUrl || `https://api.dicebear.com/7.x/avataaars/svg?seed=${gk.name}`}
+                      alt={gk.name}
+                      className="w-12 h-12 rounded-xl object-cover border border-white/25 bg-slate-800 shrink-0"
+                      style={{ objectPosition: 'center 15%' }}
+                    />
+                    <div className="min-w-0">
+                      <span className={`block text-sm font-black truncate ${isBaja ? 'text-[#272E61] dark:text-rose-100 line-through opacity-80' : 'text-white'}`}>
+                        {gk.number ? `#${gk.number} ` : ''}{gk.name}
+                      </span>
+                      <span className={`inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider mt-0.5 ${isBaja ? 'text-rose-600 dark:text-rose-300' : 'text-sky-300'}`}>
+                        Actual: {gk.team || 'Sin equipo'} {gk.birthYear ? `· Nac. ${gk.birthYear}` : ''}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Controles de Destino: Promociona/Continúa vs Baja */}
+                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 lg:ml-auto">
+                    <div className="flex bg-black/20 p-1 rounded-xl border border-white/15 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => updateDecision(gk.id, { action: 'promote', targetTeam: dec.targetTeam || gk.team })}
+                        className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                          !isBaja
+                            ? 'bg-emerald-500 text-white shadow'
+                            : 'text-slate-500 dark:text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        Continúa / Sube
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateDecision(gk.id, {
+                          action: 'baja',
+                          reason: dec.reason || `Salida / Fin etapa Temp. ${activeSeason}`
+                        })}
+                        className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                          isBaja
+                            ? 'bg-[#CB3524] text-white shadow'
+                            : 'text-blue-200/80 hover:text-white'
+                        }`}
+                      >
+                        Archivar Baja
+                      </button>
+                    </div>
+
+                    {!isBaja ? (
+                      <div className="flex items-center gap-2 flex-1 sm:w-52">
+                        <ArrowRight size={15} className="text-emerald-300 shrink-0" />
+                        <select
+                          value={dec.targetTeam || gk.team}
+                          onChange={(e) => updateDecision(gk.id, { targetTeam: e.target.value })}
+                          className="w-full bg-white text-[#272E61] rounded-xl px-3 py-2 text-xs font-black uppercase outline-none cursor-pointer shadow-sm"
+                        >
+                          {TEAMS_LIST.map(t => (
+                            <option key={t} value={t}>{t}</option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : (
+                      <input
+                        type="text"
+                        value={dec.reason || ''}
+                        onChange={(e) => updateDecision(gk.id, { reason: e.target.value })}
+                        placeholder="Motivo (ej: Pasa a Infantil F11, Salida...)"
+                        className="flex-1 sm:w-60 bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-500/40 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 dark:text-white outline-none"
+                      />
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Pie Resumen y Botón Ejecutar */}
+        <div className="px-6 sm:px-8 py-4 bg-white dark:bg-[#11193b] border-t border-slate-200/80 dark:border-white/10 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-black uppercase tracking-wider">
+            <span className="px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+              {promoteCount} En Plantilla {nextSeason}
+            </span>
+            <span className="px-3 py-1 rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30">
+              {bajaCount} Pasan a Histórico / Bajas
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3 ml-auto">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSubmitting}
+              className="px-5 py-2.5 rounded-2xl font-black text-xs uppercase tracking-widest text-slate-500 dark:text-blue-200 hover:text-[#272E61] transition-colors cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={handleRunPromotion}
+              disabled={isSubmitting || sortedGks.length === 0}
+              className="inline-flex items-center gap-2 px-7 py-3 rounded-2xl font-black text-xs uppercase tracking-widest bg-gradient-to-r from-[#CB3524] to-[#E02424] hover:from-[#b52c1d] hover:to-[#CB3524] text-white shadow-lg shadow-[#CB3524]/30 transition-all disabled:opacity-50 cursor-pointer"
+            >
+              <CheckCircle2 size={16} />
+              {isSubmitting ? 'Procesando...' : `Ejecutar Promoción ${nextSeason}`}
             </button>
           </div>
         </div>
