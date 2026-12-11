@@ -14004,13 +14004,13 @@ function SeasonPromotionModal({ gks = [], activeSeason = '2026/27', theme, onClo
     return `${y1}/${y2Str}`;
   };
 
-  // Sugerencia automática de salto de categoría según escalera de cantera
+  // Sugerencia automática de salto de categoría según escalera de cantera F7 -> F11
   const suggestPromotionForTeam = (teamRaw = '') => {
-    const t = String(teamRaw || '').toUpperCase().trim();
-    if (t === 'PREBENJAMÍN A') return { action: 'promote', targetTeam: 'BENJAMÍN B', reason: '' };
-    if (t === 'BENJAMÍN B') return { action: 'promote', targetTeam: 'BENJAMÍN A', reason: '' };
-    if (t === 'BENJAMÍN A') return { action: 'promote', targetTeam: 'ALEVÍN A', reason: '' };
-    if (t === 'ALEVÍN A') return { action: 'baja', targetTeam: 'ALEVÍN A', reason: `Promoción a Infantil (F11) · Fin etapa ${activeSeason}` };
+    const t = String(teamRaw || '').toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+    if (t === 'PREBENJAMIN A') return { action: 'promote', targetTeam: 'BENJAMÍN B', reason: '' };
+    if (t === 'BENJAMIN B') return { action: 'promote', targetTeam: 'BENJAMÍN A', reason: '' };
+    if (t === 'BENJAMIN A') return { action: 'promote', targetTeam: 'ALEVÍN A', reason: '' };
+    if (t === 'ALEVIN A') return { action: 'baja', targetTeam: 'ALEVÍN A', reason: `Promoción a Alevín A (F11) · Fin etapa F7 (${activeSeason})` };
     return { action: 'promote', targetTeam: TEAMS_LIST[0] || 'ALEVÍN A', reason: '' };
   };
 
@@ -14210,13 +14210,18 @@ function SeasonPromotionModal({ gks = [], activeSeason = '2026/27', theme, onClo
                         </select>
                       </div>
                     ) : (
-                      <input
-                        type="text"
-                        value={dec.reason || ''}
+                      <select
+                        value={dec.reason || `Promoción a Alevín A (F11) · Fin etapa F7 (${activeSeason})`}
                         onChange={(e) => updateDecision(gk.id, { reason: e.target.value })}
-                        placeholder="Motivo (ej: Pasa a Infantil F11, Salida...)"
-                        className="flex-1 sm:w-60 bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-500/40 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 dark:text-white outline-none"
-                      />
+                        className="flex-1 sm:w-64 bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-500/40 rounded-xl px-3 py-2 text-xs font-black text-[#272E61] dark:text-white outline-none cursor-pointer shadow-sm"
+                      >
+                        <option value={`Promoción a Alevín A (F11) · Fin etapa F7 (${activeSeason})`}>
+                          ↗ Pasa a Alevín A (F11)
+                        </option>
+                        <option value={`Baja del club · Fin Temp. ${activeSeason}`}>
+                          ✕ Causa Baja del Club
+                        </option>
+                      </select>
                     )}
                   </div>
                 </div>
