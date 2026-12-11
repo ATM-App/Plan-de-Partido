@@ -4999,8 +4999,24 @@ export default function App() {
   }, [user, appUser]);
 
   // 3. DECLARACIÓN DE TODOS LOS USEMEMO (Antes de los if de renderizado)
+  const normTeamKey = (s) => String(s || '').toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+
+  // Equipos permitidos para Cuerpo Técnico (staff): soporta 1 equipo, varios o 'all'
+  const staffAllowedTeams = useMemo(() => {
+    if (role !== 'staff') return null;
+    const raw = appUser?.assignedTeams || (appUser?.assignedTeam ? [appUser.assignedTeam] : []);
+    const arr = (Array.isArray(raw) ? raw : [raw]).filter(Boolean);
+    if (arr.length === 0 || arr.includes('all')) return null; // null = acceso a todas las categorías
+    return arr;
+  }, [role, appUser]);
+
   const visibleGoalkeepers = useMemo(() => {
-    if (role === 'admin' || role === 'staff') return goalkeepers;
+    if (role === 'admin') return goalkeepers;
+    if (role === 'staff') {
+      if (!staffAllowedTeams) return goalkeepers;
+      const allowedNorm = staffAllowedTeams.map(normTeamKey);
+      return goalkeepers.filter(gk => allowedNorm.includes(normTeamKey(gk.team)));
+    }
     return goalkeepers.filter(gk => {
       const assigned = gk.assignedTo || [];
       if (Array.isArray(assigned)) {
@@ -5008,21 +5024,43 @@ export default function App() {
       }
       return assigned === 'all' || assigned === appUser?.id;
     });
-  }, [goalkeepers, role, appUser]);
+  }, [goalkeepers, role, appUser, staffAllowedTeams]);
 
   const currentSeasonMatches = useMemo(() => {
     const seasonMatches = matches.filter(m => m.season === activeSeason || (!m.season && activeSeason === '2026/27'));
     if (role === 'admin') return seasonMatches;
-    
+
+    if (role === 'staff') {
+      if (!staffAllowedTeams) return seasonMatches;
+      const allowedNorm = staffAllowedTeams.map(normTeamKey);
+      const visibleGkIds = visibleGoalkeepers.map(g => g.id);
+      return seasonMatches.filter(m =>
+        allowedNorm.includes(normTeamKey(m.myTeam)) ||
+        m.goalkeeperIds?.some(id => visibleGkIds.includes(id))
+      );
+    }
+
     const visibleGkIds = visibleGoalkeepers.map(g => g.id);
     return seasonMatches.filter(m => m.goalkeeperIds?.some(id => visibleGkIds.includes(id)) || !m.goalkeeperIds || m.goalkeeperIds.length === 0);
-  }, [matches, activeSeason, visibleGoalkeepers, role]);
+  }, [matches, activeSeason, visibleGoalkeepers, role, staffAllowedTeams]);
 
-  // --- NUEVO: FILTRADO PRIVADO DE RIVALES PARA ENTRENADORES ---
+  // Informes filtrados automáticamente para que cada entrenador o staff vea solo los de sus porteros visibles
+  const visibleInformes = useMemo(() => {
+    if (role === 'admin') return informesList;
+    const visibleGkIds = new Set(visibleGoalkeepers.map(g => g.id));
+    const allowedNorm = staffAllowedTeams ? staffAllowedTeams.map(normTeamKey) : null;
+    return informesList.filter(inf => {
+      if (inf.gkId && visibleGkIds.has(inf.gkId)) return true;
+      if (role === 'staff' && allowedNorm && inf.category) {
+        return allowedNorm.includes(normTeamKey(inf.category));
+      }
+      return false;
+    });
+  }, [informesList, visibleGoalkeepers, role, staffAllowedTeams]);
+
+  // --- FILTRADO DE RIVALES (Staff necesita ver los escudos de los rivales contra los que juega su equipo) ---
   const visibleRivals = useMemo(() => {
-    if (role === 'admin') return rivals;
-    // Entrenadores ven los rivales que ellos mismos han creado 
-    // (o los antiguos/globales que no tienen creador para no perder datos previos)
+    if (role === 'admin' || role === 'staff') return rivals;
     return rivals.filter(r => r.createdBy === appUser?.id || !r.createdBy);
   }, [rivals, role, appUser]);
 
@@ -5358,6 +5396,7 @@ export default function App() {
           setViewLockerRoom={setViewLockerRoom}
           onOpenLockerPlan={(gk) => setLockerSelectedGk(gk)}
           role={role}
+          allowedTeams={staffAllowedTeams}
           showNotification={showNotification} 
         />
       );
@@ -5383,7 +5422,7 @@ export default function App() {
       case 'rivales': return <ModuleRivales rivals={visibleRivals} matches={currentSeasonMatches} allMatches={matches} role={role} onNew={() => {setEditingRival(null); setIsRivalFormOpen(true);}} onEdit={(rival) => {setEditingRival(rival); setIsRivalFormOpen(true);}} onDelete={(id) => handleDeleteDoc('rivals', id)} onUnify={handleUnifyRivals} theme={theme} darkMode={darkMode} isDataLoading={isDataLoading} />;
       case 'comparador': return <ModuleComparador gks={visibleGoalkeepers} matches={currentSeasonMatches} activeSeason={activeSeason} theme={theme} darkMode={darkMode} />;
       case 'ajustes': return <ModuleAjustes users={usersList} currentUserData={currentUserData} role={role} onNewUser={() => {setEditingUser(null); setIsUserFormOpen(true);}} onEditUser={(u) => {setEditingUser(u); setIsUserFormOpen(true);}} onSaveProfile={handleSaveProfile} onBackup={downloadBackup} theme={theme} darkMode={darkMode} />;
-      case 'informes': return <ModuleInformes gks={visibleGoalkeepers} matches={currentSeasonMatches} rivals={visibleRivals} activeSeason={activeSeason} theme={theme} darkMode={darkMode} existingReports={informesList} onSave={async (data) => { const id = await handleSaveDoc('informes', data, !data.id, data.isDraft ? "Borrador guardado" : "Informe finalizado"); if (id && !data.id) data.id = id; return id; }} onDelete={(id) => handleDeleteDoc('informes', id)} showNotification={showNotification} />;
+      case 'informes': return <ModuleInformes gks={visibleGoalkeepers} matches={currentSeasonMatches} rivals={visibleRivals} activeSeason={activeSeason} theme={theme} darkMode={darkMode} role={role} existingReports={visibleInformes} onSave={async (data) => { if (role === 'staff') return null; const id = await handleSaveDoc('informes', data, !data.id, data.isDraft ? "Borrador guardado" : "Informe finalizado"); if (id && !data.id) data.id = id; return id; }} onDelete={(id) => { if (role !== 'staff') handleDeleteDoc('informes', id); }} showNotification={showNotification} />;
       default: return <ModuleInicio gks={visibleGoalkeepers} matches={currentSeasonMatches} rivals={visibleRivals} theme={theme} setModule={setCurrentModule} darkMode={darkMode} isDataLoading={isDataLoading} currentUserData={currentUserData} viewLockerRoom={viewLockerRoom} setViewLockerRoom={setViewLockerRoom} onOpenLockerPlan={(gk) => setLockerSelectedGk(gk)} role={role} showNotification={showNotification} />;
     }
   };
@@ -6543,9 +6582,13 @@ function LockerPlanModal({ gk, onClose, theme, darkMode }) {
 // ==========================================
 // MÓDULOS DE LA APLICACIÓN
 // ==========================================
-function ModuleInicio({ gks, matches, rivals, theme, setModule, onSelectGk, darkMode, onEditMatch, onDeleteMatch, isDataLoading, currentUserData, role, showNotification }) {
+function ModuleInicio({ gks, matches, rivals, theme, setModule, onSelectGk, darkMode, onEditMatch, onDeleteMatch, isDataLoading, currentUserData, role, allowedTeams = null, showNotification }) {
   const [isQuickCloseOpen, setIsQuickCloseOpen] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
+
+  const displayedTeamsList = (Array.isArray(allowedTeams) && allowedTeams.length > 0)
+    ? TEAMS_LIST.filter(t => allowedTeams.some(at => at.toUpperCase() === t.toUpperCase()))
+    : TEAMS_LIST;
 
   // Reloj interno cada 60s para activar automáticamente el Cierre Exprés exactamente 2h después del inicio del partido
   useEffect(() => {
@@ -7178,7 +7221,7 @@ function ModuleInicio({ gks, matches, rivals, theme, setModule, onSelectGk, dark
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
-          {TEAMS_LIST.map((teamName) => {
+          {displayedTeamsList.map((teamName) => {
             const teamMatches = matches.filter(m => normalizeStr(m.myTeam) === normalizeStr(teamName));
             const todayPlayedM = [...teamMatches]
               .filter(m => m.date === todayStr && isMatchPlayed(m, todayStr))
@@ -7352,6 +7395,7 @@ function ModuleInicio({ gks, matches, rivals, theme, setModule, onSelectGk, dark
         matches={matches}
         theme={theme}
         onSelectGk={onSelectGk}
+        teamsToShow={displayedTeamsList}
       />
 
       {/* MODAL UNIFICADO: CIERRE DE JORNADA EXPRÉS */}
@@ -7866,8 +7910,14 @@ function QuickMatchdayCloseModal({ pendingMatches = [], rivals = [], gks = [], t
 // ==========================================
 // ANALÍTICA EN VIVO DE INICIO (ROTACIÓN + CURVA APPLE FITNESS)
 // ==========================================
-function InicioAnalyticsSection({ gks = [], matches = [], theme, onSelectGk }) {
-  const [evoFilter, setEvoFilter] = useState('Todos');
+function InicioAnalyticsSection({ gks = [], matches = [], theme, onSelectGk, teamsToShow = TEAMS_LIST }) {
+  const [evoFilter, setEvoFilter] = useState(() => (teamsToShow.length === 1 ? teamsToShow[0] : 'Todos'));
+
+  useEffect(() => {
+    if (teamsToShow.length === 1 && evoFilter !== teamsToShow[0]) {
+      setEvoFilter(teamsToShow[0]);
+    }
+  }, [teamsToShow, evoFilter]);
 
   const normalizeStr = (str) => (str || '').toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
   const todayStr = getLocalTodayStr();
@@ -7885,7 +7935,7 @@ function InicioAnalyticsSection({ gks = [], matches = [], theme, onSelectGk }) {
 
   // 1. CÁLCULO AUTOMÁTICO: TERMÓMETRO DE ROTACIÓN POR CATEGORÍA
   const rotationCards = useMemo(() => {
-    return TEAMS_LIST.map((teamName) => {
+    return teamsToShow.map((teamName) => {
       const teamNorm = normalizeStr(teamName);
       const teamGksRaw = gks.filter(g => normalizeStr(g.team) === teamNorm);
 
@@ -8273,9 +8323,9 @@ function InicioAnalyticsSection({ gks = [], matches = [], theme, onSelectGk }) {
             </div>
           </div>
 
-          {/* Selector interactivo de vista (Global 4 Categorías o Individual) */}
+          {/* Selector interactivo de vista (Global o Categoría Asignada) */}
           <div className="flex flex-wrap items-center gap-1.5 bg-black/25 p-1 rounded-2xl border border-white/12 self-start lg:self-auto">
-            {['Todos', ...TEAMS_LIST].map((opt) => (
+            {(teamsToShow.length > 1 ? ['Todos', ...teamsToShow] : teamsToShow).map((opt) => (
               <button
                 key={opt}
                 type="button"
@@ -11070,9 +11120,67 @@ function RivalFormModal({ initialData, onClose, onSave, theme }) {
 }
 
 function UserFormModal({ initialData, onClose, onSave, theme }) {
-  const [formData, setFormData] = useState(initialData || { name: '', email: '', username: '', password: '123', role: 'trainer', photoUrl: '', photoOffsetY: 50 });
-  const handleChange = (e) => setFormData({ ...formData, [e.target.name]: e.target.value });
+  const [formData, setFormData] = useState(() => {
+    const base = initialData || {
+      name: '',
+      email: '',
+      username: '',
+      password: '123',
+      role: 'trainer',
+      photoUrl: '',
+      photoOffsetY: 50,
+      assignedTeams: [TEAMS_LIST[0] || 'ALEVÍN A']
+    };
+    const rawTeams = base.assignedTeams || (base.assignedTeam ? [base.assignedTeam] : []);
+    const normalizedTeams = (Array.isArray(rawTeams) && rawTeams.length > 0)
+      ? rawTeams
+      : (base.role === 'staff' ? ['all'] : [TEAMS_LIST[0] || 'ALEVÍN A']);
+    return { ...base, assignedTeams: normalizedTeams };
+  });
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData(prev => {
+      const next = { ...prev, [name]: value };
+      // Al cambiar a Cuerpo Técnico por primera vez en un usuario nuevo, preselecciona el primer equipo
+      if (name === 'role' && value === 'staff' && (!prev.assignedTeams || prev.assignedTeams.length === 0)) {
+        next.assignedTeams = [TEAMS_LIST[0] || 'ALEVÍN A'];
+      }
+      return next;
+    });
+  };
+
   const handleImageUpload = useImageUploader((base64) => setFormData(prev => ({ ...prev, photoUrl: base64 })));
+
+  const currentTeams = Array.isArray(formData.assignedTeams) ? formData.assignedTeams : [];
+  const isAllTeams = currentTeams.includes('all');
+
+  const selectAllTeamsForStaff = () => {
+    setFormData(prev => ({ ...prev, assignedTeams: ['all'] }));
+  };
+
+  const toggleStaffTeam = (teamName) => {
+    setFormData(prev => {
+      const clean = (prev.assignedTeams || []).filter(t => t !== 'all');
+      const exists = clean.includes(teamName);
+      const next = exists ? clean.filter(t => t !== teamName) : [...clean, teamName];
+      return {
+        ...prev,
+        assignedTeams: next.length > 0 ? next : [teamName]
+      };
+    });
+  };
+
+  const handleSubmitSave = () => {
+    const payload = { ...formData };
+    if (payload.role !== 'staff') {
+      payload.assignedTeams = ['all'];
+    } else if (!Array.isArray(payload.assignedTeams) || payload.assignedTeams.length === 0) {
+      payload.assignedTeams = [TEAMS_LIST[0] || 'ALEVÍN A'];
+    }
+    onSave(payload);
+  };
+
   const inputClass = "w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl px-4 py-3 outline-none font-bold text-slate-800 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:ring-2 focus:ring-blue-900 dark:focus:ring-sky-500 transition-colors";
 
   return (
@@ -11082,31 +11190,55 @@ function UserFormModal({ initialData, onClose, onSave, theme }) {
           <h2 className="text-xl font-black italic tracking-tight uppercase flex items-center gap-2.5 text-white">
             <Key className="text-emerald-400" size={20} /> {initialData ? 'Editar Usuario' : 'Crear Usuario'}
           </h2>
-          <button onClick={onClose} className="w-9 h-9 flex items-center justify-center bg-white/10 hover:bg-red-500/30 text-slate-300 hover:text-white rounded-full transition-colors">
-            <X size={18}/>
+          <button onClick={onClose} className="w-9 h-9 flex items-center justify-center bg-white/10 hover:bg-red-500/30 text-slate-300 hover:text-white rounded-full transition-colors cursor-pointer">
+            <X size={18} />
           </button>
         </div>
 
         <div className="p-7 space-y-4 overflow-y-auto custom-scrollbar">
           <div className="flex flex-col items-center justify-center mb-2">
             <label className="w-24 h-24 rounded-[1.5rem] border-2 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 flex items-center justify-center cursor-pointer overflow-hidden relative group shadow-md">
-              {formData.photoUrl ? <img src={formData.photoUrl} className="w-full h-full object-cover" style={{ objectPosition: `center ${formData.photoOffsetY ?? 50}%` }} alt="Perfil" /> : <User size={36} className="text-slate-300 dark:text-slate-600" />}
+              {formData.photoUrl ? (
+                <img src={formData.photoUrl} className="w-full h-full object-cover" style={{ objectPosition: `center ${formData.photoOffsetY ?? 50}%` }} alt="Perfil" />
+              ) : (
+                <User size={36} className="text-slate-300 dark:text-slate-600" />
+              )}
               <div className="absolute inset-0 bg-blue-950/60 flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                <Upload size={18} className="text-white"/>
+                <Upload size={18} className="text-white" />
               </div>
               <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
             </label>
             {formData.photoUrl && (
-               <div className="w-32 mt-3">
-                 <div className="flex justify-center text-[9px] font-black tracking-widest uppercase text-slate-400 mb-1">Ajustar encuadre</div>
-                 <input type="range" min="0" max="100" value={formData.photoOffsetY ?? 50} onChange={(e) => setFormData({...formData, photoOffsetY: e.target.value})} className="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-emerald-500" />
-               </div>
+              <div className="w-32 mt-3">
+                <div className="flex justify-center text-[9px] font-black tracking-widest uppercase text-slate-400 mb-1">Ajustar encuadre</div>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={formData.photoOffsetY ?? 50}
+                  onChange={(e) => setFormData({ ...formData, photoOffsetY: e.target.value })}
+                  className="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-emerald-500"
+                />
+              </div>
             )}
           </div>
-          <div><label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 pl-1">Nombre Completo</label><input type="text" name="name" value={formData.name} onChange={handleChange} placeholder="Ej: Pablo Fernández" className={inputClass} /></div>
-          <div><label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 pl-1">Usuario</label><input type="text" name="username" value={formData.username} onChange={handleChange} placeholder="Ej: pablo.f" className={inputClass} /></div>
-          <div><label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 pl-1">Email</label><input type="email" name="email" value={formData.email} onChange={handleChange} placeholder="usuario@atleti.com" className={inputClass} /></div>
-          <div><label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 pl-1">Contraseña</label><input type="text" name="password" value={formData.password} onChange={handleChange} placeholder="Contraseña de acceso" className={inputClass} /></div>
+
+          <div>
+            <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 pl-1">Nombre Completo</label>
+            <input type="text" name="name" value={formData.name} onChange={handleChange} placeholder="Ej: Pablo Fernández" className={inputClass} />
+          </div>
+          <div>
+            <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 pl-1">Usuario</label>
+            <input type="text" name="username" value={formData.username} onChange={handleChange} placeholder="Ej: pablo.f" className={inputClass} />
+          </div>
+          <div>
+            <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 pl-1">Email</label>
+            <input type="email" name="email" value={formData.email} onChange={handleChange} placeholder="usuario@atleti.com" className={inputClass} />
+          </div>
+          <div>
+            <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 pl-1">Contraseña</label>
+            <input type="text" name="password" value={formData.password} onChange={handleChange} placeholder="Contraseña de acceso" className={inputClass} />
+          </div>
           <div>
             <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 pl-1">Rol del Sistema</label>
             <select name="role" value={formData.role} onChange={handleChange} className={`${inputClass} cursor-pointer`}>
@@ -11115,11 +11247,68 @@ function UserFormModal({ initialData, onClose, onSave, theme }) {
               <option value="admin">Administrador (Control total)</option>
             </select>
           </div>
+
+          {/* PANEL EXCLUSIVO PARA CUERPO TÉCNICO: ASIGNACIÓN DE EQUIPO(S) */}
+          {formData.role === 'staff' && (
+            <div className="rounded-2xl p-4 bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700 space-y-3 animate-in fade-in duration-200">
+              <div>
+                <label className="block text-[10px] font-black uppercase tracking-widest text-[#272E61] dark:text-sky-300">
+                  Equipo Asignado (Visibilidad Exclusiva)
+                </label>
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                  Este miembro del cuerpo técnico verá únicamente los porteros, partidos, gráficas e informes de la categoría marcada.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                {TEAMS_LIST.map((team) => {
+                  const isSelected = !isAllTeams && currentTeams.includes(team);
+                  return (
+                    <button
+                      key={team}
+                      type="button"
+                      onClick={() => toggleStaffTeam(team)}
+                      className={`px-3 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wider border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        isSelected
+                          ? 'bg-[#272E61] dark:bg-sky-500 text-white border-[#272E61] dark:border-sky-400 shadow-md'
+                          : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-[#272E61]'
+                      }`}
+                    >
+                      <Shield size={12} className={isSelected ? 'text-[#FF5A4F] dark:text-white' : 'text-slate-400'} />
+                      <span>{team}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={selectAllTeamsForStaff}
+                className={`w-full py-2 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all cursor-pointer ${
+                  isAllTeams
+                    ? 'bg-[#CB3524] text-white border-[#CB3524] shadow-md'
+                    : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:text-[#272E61]'
+                }`}
+              >
+                Coordinación · Ver Todas las Categorías
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="px-7 py-5 border-t border-slate-100 dark:border-slate-700 flex justify-end gap-3 bg-slate-50 dark:bg-slate-900/50">
-          <button onClick={onClose} className="px-5 py-3 rounded-2xl font-black text-xs uppercase tracking-widest text-slate-500 bg-white dark:bg-slate-800 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white transition-colors border border-slate-200 dark:border-slate-700">Cancelar</button>
-          <button onClick={() => onSave(formData)} className="px-7 py-3 rounded-2xl font-black text-xs uppercase tracking-widest bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white transition-all shadow-lg shadow-emerald-500/25">Guardar</button>
+          <button
+            onClick={onClose}
+            className="px-5 py-3 rounded-2xl font-black text-xs uppercase tracking-widest text-slate-500 bg-white dark:bg-slate-800 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white transition-colors border border-slate-200 dark:border-slate-700 cursor-pointer"
+          >
+            Cancelar
+          </button>
+          <button
+            onClick={handleSubmitSave}
+            className="px-7 py-3 rounded-2xl font-black text-xs uppercase tracking-widest bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white transition-all shadow-lg shadow-emerald-500/25 cursor-pointer"
+          >
+            Guardar
+          </button>
         </div>
       </div>
     </div>
@@ -11184,9 +11373,16 @@ const StatCard = ({ title, value, subtitle, color, percent, showPercentInside, t
 // ==========================================
 // MÓDULO DE INFORMES VISION OS (Con Historial Filtrable, Pestañas Cristal, Borrador, Edición y PDF)
 // ==========================================
-function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/27', theme, darkMode, onSave, onDelete, existingReports = [], showNotification }) {
-  const [activeTab, setActiveTab] = useState('formulario'); // 'formulario' | 'historial'
+function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/27', theme, darkMode, role, onSave, onDelete, existingReports = [], showNotification }) {
+  const isReadOnlyStaff = role === 'staff';
+  const [activeTab, setActiveTab] = useState(() => (role === 'staff' ? 'historial' : 'formulario')); // 'formulario' | 'historial'
   const [informeEditId, setInformeEditId] = useState(null);
+
+  useEffect(() => {
+    if (isReadOnlyStaff && activeTab !== 'historial') {
+      setActiveTab('historial');
+    }
+  }, [isReadOnlyStaff, activeTab]);
   const [histTypeFilter, setHistTypeFilter] = useState('todos');
   const [histSearch, setHistSearch] = useState('');
 
@@ -11289,6 +11485,7 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
       tipo: tipoInforme,
       gkId: porteroSeleccionado,
       gkName: gkInfo?.name || 'Desconocido',
+      category: gkInfo?.team || '',
       fechaCreacion: new Date().toISOString(),
       isDraft: isDraft
     };
@@ -11421,6 +11618,7 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
   const filteredReports = useMemo(() => {
     return [...existingReports]
       .filter(rep => {
+        if (isReadOnlyStaff && rep.isDraft) return false;
         if (histTypeFilter !== 'todos' && rep.tipo !== histTypeFilter) return false;
         if (histSearch.trim()) {
           const gk = gks.find(g => g.id === rep.gkId);
@@ -11446,30 +11644,41 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
         </div>
 
         <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
-          <div className="flex bg-black/30 p-1 rounded-full border border-white/15 w-full sm:w-auto">
-            <button
-              type="button"
-              onClick={() => setActiveTab('formulario')}
-              className={`flex-1 sm:flex-initial px-5 py-2 rounded-full text-[11px] font-black uppercase tracking-wider transition-all ${
-                activeTab === 'formulario'
-                  ? 'bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-md'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              {informeEditId ? '✏️ Editando' : '📝 Nuevo Informe'}
-            </button>
-            <button
-              type="button"
-              onClick={() => { setActiveTab('historial'); resetForm(); }}
-              className={`flex-1 sm:flex-initial px-5 py-2 rounded-full text-[11px] font-black uppercase tracking-wider transition-all ${
-                activeTab === 'historial'
-                  ? 'bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-md'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              📚 Historial ({existingReports.length})
-            </button>
-          </div>
+          {isReadOnlyStaff ? (
+            <div className="flex items-center gap-2">
+              <span className="px-4 py-2 rounded-full bg-sky-500/20 border border-sky-400/35 text-[11px] font-black uppercase tracking-wider text-sky-200">
+                📚 Historial ({completedCount})
+              </span>
+              <span className="px-3.5 py-2 rounded-full bg-white/10 border border-white/15 text-[10px] font-black uppercase tracking-widest text-blue-200">
+                Solo Lectura
+              </span>
+            </div>
+          ) : (
+            <div className="flex bg-black/30 p-1 rounded-full border border-white/15 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => setActiveTab('formulario')}
+                className={`flex-1 sm:flex-initial px-5 py-2 rounded-full text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                  activeTab === 'formulario'
+                    ? 'bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-md'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {informeEditId ? '✏️ Editando' : '📝 Nuevo Informe'}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setActiveTab('historial'); resetForm(); }}
+                className={`flex-1 sm:flex-initial px-5 py-2 rounded-full text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                  activeTab === 'historial'
+                    ? 'bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-md'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                📚 Historial ({existingReports.length})
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -11612,20 +11821,24 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                             <Download size={15} />
                           </button>
                         )}
-                        <button
-                          onClick={() => handleEdit(rep)}
-                          className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-slate-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-                          title="Editar informe"
-                        >
-                          <Edit2 size={14} />
-                        </button>
-                        <button
-                          onClick={() => onDelete(rep.id)}
-                          className="w-9 h-9 rounded-full bg-red-500/15 hover:bg-red-500/35 border border-red-400/25 text-red-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-                          title="Eliminar informe"
-                        >
-                          <X size={15} />
-                        </button>
+                        {!isReadOnlyStaff && (
+                          <>
+                            <button
+                              onClick={() => handleEdit(rep)}
+                              className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-slate-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                              title="Editar informe"
+                            >
+                              <Edit2 size={14} />
+                            </button>
+                            <button
+                              onClick={() => onDelete(rep.id)}
+                              className="w-9 h-9 rounded-full bg-red-500/15 hover:bg-red-500/35 border border-red-400/25 text-red-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                              title="Eliminar informe"
+                            >
+                              <X size={15} />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -11637,7 +11850,7 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
       )}
 
       {/* PESTAÑA FORMULARIO GENERADOR VISION OS */}
-      {activeTab === 'formulario' && (
+      {!isReadOnlyStaff && activeTab === 'formulario' && (
         <div className={`p-5 sm:p-8 rounded-[2rem] border ${theme.border} ${theme.card} mb-12 animate-in fade-in slide-in-from-bottom-4`}>
           <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between mb-6 pb-5 border-b border-slate-200/80 dark:border-white/10">
             <div className="flex items-center gap-3.5">
