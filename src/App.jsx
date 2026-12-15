@@ -4150,7 +4150,7 @@ const exportarBriefingPDF = async (matches, rivals, gks, showNotification) => {
         // Píldora "Entrenador de Porteros" (Icono Guante Vectorial + E.P.) si asiste al partido
         let rightLimitX = locX;
         if (m.gkCoachAttending) {
-          const epW = 112;
+          const epW = 118;
           const epX = locX - epW - 12;
           roundRectPath(ctx, epX, cy + 23, epW, 36, 18);
           ctx.fillStyle = 'rgba(16, 185, 129, 0.24)';
@@ -4175,7 +4175,7 @@ const exportarBriefingPDF = async (matches, rivals, gks, showNotification) => {
           ctx.font = `900 17px ${fontStack}`;
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
-          ctx.fillText('E.P.', epX + 44, cy + 42);
+          ctx.fillText('EDP', epX + 44, cy + 42);
           rightLimitX = epX;
         }
 
@@ -6370,7 +6370,7 @@ const MatchScoreboardCard = ({ match, rival, gks, onEdit, onDelete, theme, layou
               title="Asiste Entrenador de Porteros a este partido"
             >
               <GkGloveIcon size={11} className="shrink-0" />
-              <span>E.P.</span>
+              <span>EDP</span>
             </span>
           )}
           {enlaceRFFM && enlaceRFFM !== "" && !enlaceRFFM.includes("AQUI_URL") && (
