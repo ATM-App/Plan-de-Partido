@@ -7101,7 +7101,18 @@ function ModuleInicio({ gks, matches, rivals, theme, setModule, onSelectGk, dark
                             </div>
                             <div className="ml-1 pl-2 border-l border-white/15 flex flex-col text-left">
                               <span className="text-white text-[11px] font-black uppercase truncate max-w-[105px]">{m.myTeam || 'ATLETI'}</span>
-                              <span className="text-rose-400 text-[9px] font-black tracking-widest">{m.time || '--:--'}</span>
+                              <div className="flex items-center gap-1.5 mt-0.5">
+                                <span className="text-rose-400 text-[9px] font-black tracking-widest">{m.time || '--:--'}</span>
+                                {m.gkCoachAttending && (
+                                  <span
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-400/45 text-emerald-300 text-[8px] font-black uppercase tracking-wider leading-none"
+                                    title="Asiste Entrenador de Porteros"
+                                  >
+                                    <GkGloveIcon size={9} className="shrink-0" />
+                                    <span>EDP</span>
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </div>
                         </div>
