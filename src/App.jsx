@@ -4147,13 +4147,45 @@ const exportarBriefingPDF = async (matches, rivals, gks, showNotification) => {
         ctx.textBaseline = 'middle';
         ctx.fillText(locType.toUpperCase(), locX + locW / 2, cy + 42);
 
+        // Píldora "Entrenador de Porteros" (Icono Guante Vectorial + E.P.) si asiste al partido
+        let rightLimitX = locX;
+        if (m.gkCoachAttending) {
+          const epW = 112;
+          const epX = locX - epW - 12;
+          roundRectPath(ctx, epX, cy + 23, epW, 36, 18);
+          ctx.fillStyle = 'rgba(16, 185, 129, 0.24)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(52, 211, 153, 0.65)';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+
+          // Dibujo vectorial nítido del guante de portero
+          ctx.save();
+          ctx.translate(epX + 16, cy + 31);
+          ctx.fillStyle = '#6EE7B7';
+          // Palma y dedos del guante
+          roundRectPath(ctx, 3, 7, 13, 12, 4); ctx.fill();
+          roundRectPath(ctx, 4, 1, 3, 8, 1.5); ctx.fill();
+          roundRectPath(ctx, 8, 0, 3, 9, 1.5); ctx.fill();
+          roundRectPath(ctx, 12, 1, 3, 8, 1.5); ctx.fill();
+          roundRectPath(ctx, 0, 10, 4, 6, 2); ctx.fill();
+          ctx.restore();
+
+          ctx.fillStyle = '#A7F3D0';
+          ctx.font = `900 17px ${fontStack}`;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('E.P.', epX + 44, cy + 42);
+          rightLimitX = epX;
+        }
+
         // Nombre de Competición + Grupo
         ctx.fillStyle = '#E2E8F0';
         ctx.font = `800 20px ${fontStack}`;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         const compStr = `${m.league || 'COMPETICIÓN'}${m.group ? ` · ${m.group}` : ''}`.toUpperCase();
-        ctx.fillText(truncateText(ctx, compStr, locX - compTextX - 20), compTextX, cy + 42);
+        ctx.fillText(truncateText(ctx, compStr, rightLimitX - compTextX - 18), compTextX, cy + 42);
 
         // Píldora Central de Campo + Fecha
         const fieldStr = (m.field || 'CAMPO POR DEFINIR').toUpperCase();
@@ -6257,6 +6289,26 @@ const BottomNavItem = ({ icon, label, active, onClick }) => (
   </button>
 );
 
+// Icono Vectorial de Guante de Portero (nítido en todos los dispositivos)
+const GkGloveIcon = ({ size = 14, className = "" }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+  >
+    <path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v0" />
+    <path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v6" />
+    <path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8" />
+    <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
+  </svg>
+);
+
 const MatchScoreboardCard = ({ match, rival, gks, onEdit, onDelete, theme, layout = 'grid' }) => {
   const convocados = (gks || []).filter(gk => match.goalkeeperIds?.includes(gk.id));
   const enlaceRFFM = typeof ENLACES_RFFM !== 'undefined' ? ENLACES_RFFM[match.myTeam] : null;
@@ -6312,6 +6364,15 @@ const MatchScoreboardCard = ({ match, rival, gks, onEdit, onDelete, theme, layou
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {match.gkCoachAttending && (
+            <span
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-emerald-300 text-[9px] font-black uppercase tracking-wider shadow-sm"
+              title="Asiste Entrenador de Porteros a este partido"
+            >
+              <GkGloveIcon size={11} className="shrink-0" />
+              <span>E.P.</span>
+            </span>
+          )}
           {enlaceRFFM && enlaceRFFM !== "" && !enlaceRFFM.includes("AQUI_URL") && (
             <a
               href={enlaceRFFM}
@@ -6944,13 +7005,25 @@ function ModuleInicio({ gks, matches, rivals, theme, setModule, onSelectGk, dark
           <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-8 h-full">
             {/* 1. Info Izquierda + Acciones (Ver Partidos & Briefing Jornada) */}
             <div className="flex flex-col items-center md:items-start w-full md:w-5/12 text-center md:text-left">
-              <span className="px-3 py-1 bg-red-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg mb-4 flex items-center gap-2 shadow-lg">
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-white" />
+              <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 mb-4">
+                <span className="px-3 py-1 bg-red-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg flex items-center gap-2 shadow-lg">
+                  <span className="relative flex h-2 w-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-white" />
+                  </span>
+                  Matchday
                 </span>
-                Matchday
-              </span>
+
+                {nextMatchObj.gkCoachAttending && (
+                  <span
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 text-[10px] font-black uppercase tracking-wider shadow-lg backdrop-blur-md"
+                    title="El Entrenador de Porteros asiste a este partido"
+                  >
+                    <GkGloveIcon size={13} className="text-emerald-300 shrink-0" />
+                    <span>Con Entr. Porteros</span>
+                  </span>
+                )}
+              </div>
               <h2 className="text-3xl lg:text-4xl xl:text-5xl font-black uppercase italic tracking-tighter text-white leading-none drop-shadow-lg mb-2">
                 {nextMatchObj.myTeam || 'ATLETI'} <span className="text-red-500 text-2xl lg:text-4xl mx-1">VS</span><br />
                 {getMatchRivalName(rivals.find(r => r.id === nextMatchObj.rivalId), nextMatchObj)}
@@ -7372,6 +7445,14 @@ function ModuleInicio({ gks, matches, rivals, theme, setModule, onSelectGk, dark
                     <span className="text-xs font-black uppercase tracking-wider text-white truncate">
                       {teamName}
                     </span>
+                    {targetMatch?.gkCoachAttending && (
+                      <span
+                        className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500/25 border border-emerald-400/50 text-emerald-300 shrink-0 shadow-sm"
+                        title="Asiste Entrenador de Porteros"
+                      >
+                        <GkGloveIcon size={11} />
+                      </span>
+                    )}
                   </div>
 
                   {targetMatch ? (
@@ -10688,7 +10769,7 @@ function MatchFormModal({ initialData, rivals, gks, onClose, onSave, theme, dark
     : (initialRivalObj ? (parseClubAndLetter(initialRivalObj.name, initialRivalObj.category).letter || 'NONE') : 'A');
 
   const [formData, setFormData] = useState(() => ({
-    date: '', time: '', field: '', locationType: 'Local', rivalId: '', rivalLetter: 'A', goalkeeperIds: [],
+    date: '', time: '', field: '', locationType: 'Local', gkCoachAttending: false, rivalId: '', rivalLetter: 'A', goalkeeperIds: [],
     gkMinutes: {}, gkGoalsConceded: {}, gkStarter: {}, gkPenaltiesSaved: {}, gkPenaltiesFaced: {},
     streak: [], goalsMyTeam: '', goalsRival: '', goalsScored: '',
     season: activeSeason || '2026/27', league: '', group: '', matchday: '', myTeam: TEAMS_LIST[0],
@@ -10843,6 +10924,43 @@ function MatchFormModal({ initialData, rivals, gks, onClose, onSave, theme, dark
                     <button type="button" onClick={() => { setIsCustomField(false); setFormData({...formData, field: ''}); }} className="px-4 py-3 bg-slate-100 dark:bg-slate-700 text-slate-500 hover:text-slate-800 dark:hover:text-white rounded-2xl transition-colors"><RotateCcw size={16}/></button>
                   </div>
                 )}
+              </div>
+
+              {/* Interruptor: Asistencia de Entrenador de Porteros */}
+              <div
+                onClick={() => setFormData(prev => ({ ...prev, gkCoachAttending: !prev.gkCoachAttending }))}
+                className={`cursor-pointer rounded-2xl p-4 border-2 transition-all flex items-center justify-between gap-4 select-none ${
+                  formData.gkCoachAttending
+                    ? 'bg-emerald-500/10 border-emerald-500/60 shadow-sm'
+                    : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 hover:border-emerald-400/50'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors shrink-0 ${
+                    formData.gkCoachAttending
+                      ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/25'
+                      : 'bg-slate-200/80 dark:bg-slate-800 text-slate-400'
+                  }`}>
+                    <GkGloveIcon size={20} />
+                  </div>
+                  <div>
+                    <span className={`block text-xs font-black uppercase tracking-wider ${
+                      formData.gkCoachAttending ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-600 dark:text-slate-300'
+                    }`}>
+                      Asiste Entrenador de Porteros
+                    </span>
+                    <span className="block text-[10px] font-semibold text-slate-400 mt-0.5">
+                      Mostrará el icono del guante en Matchday, Tarjetas y PDF de Jornada
+                    </span>
+                  </div>
+                </div>
+
+                {/* Switch visual estilo iOS/visionOS */}
+                <div className={`w-12 h-7 rounded-full p-1 transition-colors shrink-0 flex items-center ${
+                  formData.gkCoachAttending ? 'bg-emerald-500 justify-end' : 'bg-slate-300 dark:bg-slate-700 justify-start'
+                }`}>
+                  <div className="w-5 h-5 rounded-full bg-white shadow-sm" />
+                </div>
               </div>
             </div>
           )}
