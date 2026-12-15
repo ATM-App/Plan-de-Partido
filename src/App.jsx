@@ -5841,6 +5841,7 @@ export default function App() {
         {isMatchFormOpen && (
           <MatchFormModal
             initialData={editingMatch}
+            matches={currentSeasonMatches}
             rivals={visibleRivals}
             gks={visibleGoalkeepers.filter(g => g.status !== 'inactive' || editingMatch?.goalkeeperIds?.includes(g.id))}
             activeSeason={activeSeason}
@@ -10760,26 +10761,75 @@ function TechDecisionModal({ initialData, onClose, onSave, theme }) {
   );
 }
 
-function MatchFormModal({ initialData, rivals, gks, onClose, onSave, theme, darkMode, activeSeason }) {
+function MatchFormModal({ initialData, matches = [], rivals, gks, onClose, onSave, theme, darkMode, activeSeason }) {
   const [step, setStep] = useState(1);
+
+  // Calcula automáticamente la siguiente jornada numérica para un equipo (ej: última 8 -> sugiere 9)
+  const getNextMatchdayForTeam = (teamName) => {
+    const norm = (s) => String(s || '').toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+    const target = norm(teamName);
+    const teamMatches = (matches || []).filter(m => norm(m.myTeam) === target);
+    let maxMd = 0;
+    teamMatches.forEach(m => {
+      const parsed = String(m.matchday || '').match(/\d+/);
+      if (parsed) {
+        const num = parseInt(parsed[0], 10);
+        if (!isNaN(num) && num > maxMd) maxMd = num;
+      }
+    });
+    return String(maxMd + 1);
+  };
 
   const initialRivalObj = initialData?.rivalId ? rivals.find(r => r.id === initialData.rivalId) : null;
   const inferredInitialLetter = initialData?.rivalLetter !== undefined
     ? initialData.rivalLetter
     : (initialRivalObj ? (parseClubAndLetter(initialRivalObj.name, initialRivalObj.category).letter || 'NONE') : 'A');
 
-  const [formData, setFormData] = useState(() => ({
-    date: '', time: '', field: '', locationType: 'Local', gkCoachAttending: false, rivalId: '', rivalLetter: 'A', goalkeeperIds: [],
-    gkMinutes: {}, gkGoalsConceded: {}, gkStarter: {}, gkPenaltiesSaved: {}, gkPenaltiesFaced: {},
-    streak: [], goalsMyTeam: '', goalsRival: '', goalsScored: '',
-    season: activeSeason || '2026/27', league: '', group: '', matchday: '', myTeam: TEAMS_LIST[0],
-    ...(initialData || {}),
-    rivalLetter: inferredInitialLetter
-  }));
+  const [formData, setFormData] = useState(() => {
+    const defaultTeam = initialData?.myTeam || TEAMS_LIST[0];
+    const autoMatchday = initialData?.matchday !== undefined && initialData?.matchday !== ''
+      ? String(initialData.matchday)
+      : getNextMatchdayForTeam(defaultTeam);
+
+    return {
+      date: '', time: '', field: '', locationType: 'Local', gkCoachAttending: false, rivalId: '', rivalLetter: 'A', goalkeeperIds: [],
+      gkMinutes: {}, gkGoalsConceded: {}, gkStarter: {}, gkPenaltiesSaved: {}, gkPenaltiesFaced: {},
+      streak: [], goalsMyTeam: '', goalsRival: '', goalsScored: '',
+      season: activeSeason || '2026/27', league: '', group: '', matchday: autoMatchday, myTeam: defaultTeam,
+      ...(initialData || {}),
+      matchday: autoMatchday,
+      rivalLetter: inferredInitialLetter
+    };
+  });
 
   const [isCustomField, setIsCustomField] = useState(initialData?.field ? !['CD ATM Alcalá de Henares', 'CD Cerro Del Espino Majadahonda'].includes(initialData.field) : false);
+  const [rivalSearch, setRivalSearch] = useState('');
+  const [isRivalDropdownOpen, setIsRivalDropdownOpen] = useState(false);
 
-  const handleChange = (e) => setFormData({ ...formData, [e.target.name]: e.target.value });
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    if (name === 'myTeam' && !initialData) {
+      // Al cambiar de equipo en un partido nuevo, recalcula automáticamente su siguiente jornada
+      setFormData(prev => ({
+        ...prev,
+        myTeam: value,
+        matchday: getNextMatchdayForTeam(value)
+      }));
+    } else {
+      setFormData(prev => ({ ...prev, [name]: value }));
+    }
+  };
+
+  // Helpers para selector rápido de Hora (HH:MM)
+  const [curHour, curMin] = (formData.time || '').includes(':') ? formData.time.split(':') : ['', ''];
+  const updateTimePart = (part, val) => {
+    const h = part === 'h' ? val : (curHour || '10');
+    const m = part === 'm' ? val : (curMin || '00');
+    setFormData(prev => ({ ...prev, time: h ? `${h}:${m}` : '' }));
+  };
+  const QUICK_HOURS = ['09:00', '09:30', '10:00', '10:30', '11:00', '11:30', '12:00', '12:30', '16:00', '17:00'];
+  const HOURS_LIST = Array.from({ length: 15 }, (_, i) => String(i + 8).padStart(2, '0')); // 08 a 22
+  const MINS_LIST = ['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55'];
 
   const sortedRivals = useMemo(() => {
     const keyCounts = new Map();
@@ -10799,18 +10849,24 @@ function MatchFormModal({ initialData, rivals, gks, onClose, onSave, theme, dark
       .sort((a, b) => a.displayLabel.localeCompare(b.displayLabel));
   }, [rivals]);
 
+  const filteredRivals = useMemo(() => {
+    const q = normalizeClubKey(rivalSearch);
+    if (!q) return sortedRivals;
+    return sortedRivals.filter(r => normalizeClubKey(r.displayLabel).includes(q));
+  }, [sortedRivals, rivalSearch]);
+
   const selectedRivalObj = rivals.find(r => r.id === formData.rivalId) || null;
   const quickLetters = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
 
-  const handleRivalSelect = (e) => {
-    const newRivalId = e.target.value;
-    const rObj = rivals.find(r => r.id === newRivalId);
+  const handlePickRival = (rObj) => {
     const embedded = rObj ? parseClubAndLetter(rObj.name, rObj.category).letter : '';
     setFormData(prev => ({
       ...prev,
-      rivalId: newRivalId,
+      rivalId: rObj.id,
       rivalLetter: embedded || (prev.rivalLetter || 'A')
     }));
+    setRivalSearch('');
+    setIsRivalDropdownOpen(false);
   };
 
   const toggleGk = (id) => {
@@ -10856,14 +10912,7 @@ function MatchFormModal({ initialData, rivals, gks, onClose, onSave, theme, dark
 
         <div className="p-7 overflow-y-auto flex-1 custom-scrollbar">
           {step === 1 && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 animate-in fade-in slide-in-from-right-4">
-              <div><label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2 pl-2">Temporada</label><input type="text" name="season" value={formData.season} onChange={handleChange} className={inputClass} placeholder="Ej: 2026/27" /></div>
-              <div><label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2 pl-2">Jornada</label><input type="text" name="matchday" value={formData.matchday} onChange={handleChange} className={inputClass} placeholder="Ej: 14" /></div>
-            </div>
-          )}
-
-          {step === 2 && (
-            <div className="grid grid-cols-1 gap-5 animate-in fade-in slide-in-from-right-4">
+            <div className="space-y-5 animate-in fade-in slide-in-from-right-4">
               <div>
                 <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2 pl-2">Mi Equipo</label>
                 <select name="myTeam" value={formData.myTeam} onChange={handleChange} className={`${inputClass} font-bold text-blue-950 dark:text-white cursor-pointer`}>
@@ -10871,9 +10920,97 @@ function MatchFormModal({ initialData, rivals, gks, onClose, onSave, theme, dark
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-5">
-                <div><label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2 pl-2">Fecha *</label><input type="date" name="date" value={formData.date} onChange={handleChange} className={`${inputClass} [color-scheme:light] dark:[color-scheme:dark]`} required/></div>
-                <div><label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2 pl-2">Hora</label><input type="time" name="time" value={formData.time} onChange={handleChange} className={`${inputClass} [color-scheme:light] dark:[color-scheme:dark]`} /></div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2 pl-2">Temporada</label>
+                  <input type="text" name="season" value={formData.season} onChange={handleChange} className={inputClass} placeholder="Ej: 2026/27" />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-2 px-2">
+                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Jornada</label>
+                    {!initialData && (
+                      <span className="text-[9px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                        ⚡ Auto-detectada
+                      </span>
+                    )}
+                  </div>
+                  <select name="matchday" value={formData.matchday} onChange={handleChange} className={`${inputClass} font-bold text-blue-950 dark:text-white cursor-pointer`}>
+                    {Array.from({ length: 38 }, (_, i) => String(i + 1)).map(num => (
+                      <option key={num} value={num}>Jornada {num}</option>
+                    ))}
+                    <option value="Amistoso">Amistoso</option>
+                    <option value="Torneo">Torneo</option>
+                    <option value="Copa">Copa</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {step === 2 && (
+            <div className="grid grid-cols-1 gap-5 animate-in fade-in slide-in-from-right-4">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-start">
+                {/* Fecha */}
+                <div className="sm:col-span-5">
+                  <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2 pl-2">Fecha *</label>
+                  <input type="date" name="date" value={formData.date} onChange={handleChange} className={`${inputClass} [color-scheme:light] dark:[color-scheme:dark]`} required />
+                </div>
+
+                {/* Hora Rápida (HH : MM) sin scroll infinito */}
+                <div className="sm:col-span-7">
+                  <div className="flex items-center justify-between mb-2 px-2">
+                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Hora del Partido</label>
+                    {formData.time && (
+                      <span className="text-[10px] font-black text-[#CB3524] dark:text-sky-300 tabular-nums">{formData.time} h</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={curHour}
+                      onChange={(e) => updateTimePart('h', e.target.value)}
+                      className={`${inputClass} !py-3 text-center font-black text-base cursor-pointer tabular-nums`}
+                    >
+                      <option value="">HH</option>
+                      {HOURS_LIST.map(h => <option key={h} value={h}>{h} h</option>)}
+                    </select>
+                    <span className="font-black text-slate-400 text-lg">:</span>
+                    <select
+                      value={curMin}
+                      onChange={(e) => updateTimePart('m', e.target.value)}
+                      className={`${inputClass} !py-3 text-center font-black text-base cursor-pointer tabular-nums`}
+                    >
+                      <option value="">MM</option>
+                      {MINS_LIST.map(m => <option key={m} value={m}>{m} min</option>)}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* Atajos en 1 clic de las horas más habituales */}
+              <div className="-mt-2">
+                <span className="block text-[9px] font-black uppercase tracking-widest text-slate-400 mb-2 pl-2">
+                  Horas frecuentes (1 clic)
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_HOURS.map(qh => {
+                    const isPicked = formData.time === qh;
+                    return (
+                      <button
+                        key={qh}
+                        type="button"
+                        onClick={() => setFormData(prev => ({ ...prev, time: qh }))}
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-black tabular-nums border transition-all cursor-pointer ${
+                          isPicked
+                            ? 'bg-[#CB3524] text-white border-[#CB3524] shadow-md shadow-[#CB3524]/25'
+                            : 'bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-[#272E61] dark:hover:border-sky-400'
+                        }`}
+                      >
+                        {qh}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {/* Condición Local / Visitante / Sede */}
@@ -10970,14 +11107,77 @@ function MatchFormModal({ initialData, rivals, gks, onClose, onSave, theme, dark
               {/* BLOQUE CLUB MATRIZ + SELECTOR RÁPIDO DE LETRA */}
               <div className="p-5 rounded-[1.75rem] bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
-                  <div className="md:col-span-8">
-                    <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2 pl-1">Club Rival *</label>
-                    <select name="rivalId" value={formData.rivalId} onChange={handleRivalSelect} className={`${inputClass} !bg-white dark:!bg-slate-800 font-bold text-blue-950 dark:text-white cursor-pointer`} required>
-                      <option value="">-- Elige el club rival --</option>
-                      {sortedRivals.map(r => (
-                        <option key={r.id} value={r.id}>{r.displayLabel}</option>
-                      ))}
-                    </select>
+                  <div className="md:col-span-8 relative">
+                    <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2 pl-1">
+                      Club Rival * (Buscador rápido)
+                    </label>
+                    <div className="relative">
+                      <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={isRivalDropdownOpen ? rivalSearch : (selectedRivalObj ? (sortedRivals.find(r => r.id === selectedRivalObj.id)?.displayLabel || selectedRivalObj.name) : rivalSearch)}
+                        onFocus={() => {
+                          setIsRivalDropdownOpen(true);
+                          setRivalSearch('');
+                        }}
+                        onChange={(e) => {
+                          setRivalSearch(e.target.value);
+                          setIsRivalDropdownOpen(true);
+                        }}
+                        placeholder="Escribe para buscar club (ej: Leganés, Rayo...)"
+                        className={`${inputClass} !bg-white dark:!bg-slate-800 !pl-10 !pr-9 font-bold text-blue-950 dark:text-white`}
+                      />
+                      {(rivalSearch || formData.rivalId) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRivalSearch('');
+                            setFormData(prev => ({ ...prev, rivalId: '' }));
+                            setIsRivalDropdownOpen(true);
+                          }}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-400 hover:text-red-500 flex items-center justify-center cursor-pointer"
+                          title="Limpiar búsqueda"
+                        >
+                          <X size={12} />
+                        </button>
+                      )}
+                    </div>
+
+                    {isRivalDropdownOpen && (
+                      <div className="absolute z-40 left-0 right-0 mt-1.5 max-h-56 overflow-y-auto rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xl p-1.5 space-y-1 custom-scrollbar">
+                        {filteredRivals.length > 0 ? (
+                          filteredRivals.map(r => {
+                            const isPicked = formData.rivalId === r.id;
+                            return (
+                              <button
+                                key={r.id}
+                                type="button"
+                                onMouseDown={(e) => { e.preventDefault(); handlePickRival(r); }}
+                                className={`w-full px-3 py-2 rounded-xl flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
+                                  isPicked
+                                    ? 'bg-[#272E61] text-white'
+                                    : 'hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-white'
+                                }`}
+                              >
+                                <div className="w-7 h-7 rounded-lg bg-white p-1 border border-slate-200/80 flex items-center justify-center shrink-0">
+                                  {r.shieldUrl ? (
+                                    <img src={r.shieldUrl} alt="" className="w-full h-full object-contain" />
+                                  ) : (
+                                    <Swords size={13} className="text-slate-400" />
+                                  )}
+                                </div>
+                                <span className="text-xs font-extrabold uppercase truncate flex-1">{r.displayLabel}</span>
+                                {isPicked && <CheckCircle2 size={14} className="text-emerald-400 shrink-0" />}
+                              </button>
+                            );
+                          })
+                        ) : (
+                          <div className="py-4 text-center text-xs font-bold text-slate-400">
+                            No se encontró ningún club con "{rivalSearch}"
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Vista previa en vivo con escudo */}
