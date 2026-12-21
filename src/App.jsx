@@ -1982,12 +1982,15 @@ const computeGkFullTrimestralStats = (gk, matches = [], todayStr = getLocalToday
 // ==========================================
 const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = [], activeSeason = '2026/27', showNotification) => {
   const isFinal = informe?.tipo === 'final';
+  const isParcial = informe?.tipo === 'parcial';
   try {
     if (showNotification) {
       showNotification(
         isFinal
           ? "Generando Informe Final de Temporada visionOS..."
-          : "Generando Informe Trimestral visionOS...",
+          : isParcial
+            ? "Generando Corte Acumulado Hasta la Fecha visionOS..."
+            : "Generando Informe Trimestral visionOS...",
         "success"
       );
     }
@@ -2011,9 +2014,20 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
       img.src = url;
     });
 
-    const st = computeGkFullTrimestralStats(gk, matches);
-    const radarB64 = generateRadarChartBase64(gk.skills, gk.name, gk.initialSkills);
-    const formValInit = Number(parseFloat(gk.form || 5.0)).toFixed(1);
+    const seasonLabel = informe.trimTemporada || activeSeason || '2026/27';
+    const scopedMatches = filterMatchesForReportPeriod(matches, informe, seasonLabel);
+    const st = computeGkFullTrimestralStats(gk, scopedMatches);
+
+    // Usa la foto congelada de habilidades y forma guardada en el informe (si existe) para no alterar informes pasados
+    const effectiveSkills = (Array.isArray(informe.snapshotSkills) && informe.snapshotSkills.length > 0)
+      ? informe.snapshotSkills
+      : gk.skills;
+    const effectiveFormRaw = (informe.snapshotForm !== undefined && informe.snapshotForm !== null && informe.snapshotForm !== '')
+      ? informe.snapshotForm
+      : (gk.form || 5.0);
+
+    const radarB64 = generateRadarChartBase64(effectiveSkills, gk.name, gk.initialSkills);
+    const formValInit = Number(parseFloat(effectiveFormRaw)).toFixed(1);
     const [photoB64, coverCardB64, atmShieldB64, iCalendar, qrCodeB64] = await Promise.all([
       loadGkPhotoBase64(gk.photoUrl, gk.name, false),
       generateCoverPortraitCardB64(gk.photoUrl, gk.name, "FORMA", `${formValInit}/10`, 140, 146),
@@ -2033,16 +2047,32 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     const textMuted = [100, 116, 139];
     const borderSoft = [219, 228, 243];
 
-    const trimLabel = isFinal
-      ? 'TEMPORADA COMPLETA'
-      : (informe.trimestrePeriodo || '1º TRIMESTRE').toUpperCase();
-    const seasonLabel = informe.trimTemporada || activeSeason || '2026/27';
-    const headerBadgeText = isFinal ? `FINAL ${seasonLabel}` : trimLabel;
+    const fmtIsoShort = (iso) => {
+      const p = String(iso || '').split('-');
+      return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : (iso || '--');
+    };
+    const defRange = getTrimesterDefaultDates(isParcial ? 'parcial' : (informe.trimestrePeriodo || '1º Trimestre'), seasonLabel);
+    const periodFrom = informe.trimFechaDesde || defRange.from;
+    const periodTo = isParcial ? (informe.trimFechaHasta || informe.fecha || defRange.to) : (informe.trimFechaHasta || defRange.to);
+    const periodRangeLabel = `${fmtIsoShort(periodFrom)} – ${fmtIsoShort(periodTo)}`;
+
     const fParts = (informe.fecha || '').split('-');
     const fechaFmt = fParts.length === 3 ? `${fParts[2]}/${fParts[1]}/${fParts[0]}` : (informe.fecha || '');
+    const cutoffFmt = fmtIsoShort(periodTo);
+
+    const trimLabel = isFinal
+      ? 'TEMPORADA COMPLETA'
+      : isParcial
+        ? `HASTA ${cutoffFmt}`
+        : (informe.trimestrePeriodo || '1º TRIMESTRE').toUpperCase();
+    const headerBadgeText = isFinal
+      ? `FINAL ${seasonLabel}`
+      : isParcial
+        ? `HASTA ${cutoffFmt}`
+        : trimLabel;
     const parsedBirth = parseInt(gk.birthYear);
     const computedAge = (!isNaN(parsedBirth) && parsedBirth > 1950) ? (new Date().getFullYear() - parsedBirth) : (gk.age || '--');
-    const formVal = Number(parseFloat(gk.form || 5.0)).toFixed(1);
+    const formVal = formValInit;
 
     // Helper Cabecera Institucional reutilizable en páginas interiores
     const drawInteriorHeader = (sectionSub, pageNum) => {
@@ -2060,7 +2090,7 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
       doc.roundedRect(14, 6, 16, 16, 3.5, 3.5, 'F');
       if (atmShieldB64) doc.addImage(atmShieldB64, 'PNG', 16, 8, 12, 12);
 
-      const hdrTitle = `${isFinal ? 'INFORME FINAL' : 'INFORME TRIMESTRAL'} · ${gk.name.toUpperCase()}`;
+      const hdrTitle = `${isFinal ? 'INFORME FINAL' : isParcial ? 'CORTE ACUMULADO' : 'INFORME TRIMESTRAL'} · ${gk.name.toUpperCase()}`;
       let hdrSize = 14;
       doc.setFont("Roboto", "bolditalic");
       doc.setFontSize(hdrSize);
@@ -2114,7 +2144,7 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     doc.text(String(gk.number || '1'), W - 16, 175, { align: 'right' });
 
     // INSIGNIA DOBLE CORPORATIVA EN PORTADA (Blanco Perla + Rojo Atlético)
-    const tagLeftText = isFinal ? "INFORME FINAL" : "INFORME";
+    const tagLeftText = isFinal ? "INFORME FINAL" : isParcial ? "CORTE PARCIAL" : "INFORME";
     const tagRightText = isFinal ? `TEMPORADA ${seasonLabel}` : `${trimLabel}  •  ${seasonLabel}`;
     doc.setFont("Roboto", "bolditalic");
     doc.setFontSize(10.5);
@@ -2168,7 +2198,7 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     doc.setFont("Roboto", "bolditalic");
     doc.setFontSize(12);
     doc.text(
-      isFinal ? "INFORME FINAL DE TEMPORADA" : "EVALUACIÓN TRIMESTRAL DE RENDIMIENTO",
+      isFinal ? "INFORME FINAL DE TEMPORADA" : isParcial ? `BALANCE ACUMULADO HASTA EL ${cutoffFmt}` : `EVALUACIÓN DEL ${trimLabel}`,
       W / 2,
       202,
       { align: 'center' }
@@ -2288,7 +2318,9 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     doc.text(
       isFinal
         ? `ESTADÍSTICAS GLOBALES DE TODA LA TEMPORADA ${seasonLabel}`
-        : "RENDIMIENTO ACUMULADO DE COMPETICIÓN (HASTA LA FECHA)",
+        : isParcial
+          ? `RENDIMIENTO ACUMULADO HASTA EL ${cutoffFmt} (${periodRangeLabel})`
+          : `RENDIMIENTO DEL ${trimLabel} (${periodRangeLabel})`,
       20,
       81
     );
@@ -2368,7 +2400,7 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     doc.setDrawColor(...borderSoft);
     doc.line(132, radarBoxY + 11, 190, radarBoxY + 11);
 
-    const skillsArr = ((Array.isArray(gk.skills) && gk.skills.length > 0) ? gk.skills : DUMMY_GOALKEEPER.skills).slice(0, 8);
+    const skillsArr = ((Array.isArray(effectiveSkills) && effectiveSkills.length > 0) ? effectiveSkills : DUMMY_GOALKEEPER.skills).slice(0, 8);
     const hasInitPdf = Array.isArray(gk.initialSkills) && gk.initialSkills.length > 0;
     const totalSk = skillsArr.length;
     const stepSkY = totalSk <= 5 ? 12.2 : (62 / totalSk);
@@ -2435,10 +2467,11 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
     // =========================================================
     // PÁGINA 3: DECISIÓN TÉCNICA Y BALANCE EJECUTIVO
     // =========================================================
+    let currentPageNum = 3;
     doc.addPage();
     drawInteriorHeader(
       isFinal ? "Conclusiones y Balance de Temporada" : "Decisión Técnica y Balance Trimestral",
-      3
+      currentPageNum
     );
 
     let y3 = 36;
@@ -2471,7 +2504,7 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
       W - 42
     ).slice(0, 2);
     doc.text(decReasonLines, 23, y3 + 21);
-    y3 += 36;
+    y3 += 35;
 
     // 2. VALORACIÓN EJECUTIVA (4 PILARES DE 1 A 5)
     doc.setFillColor(...redAtm);
@@ -2511,17 +2544,27 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
         dotX += 6;
       }
     });
-    y3 += 31;
+    y3 += 30;
 
-    // 3. BLOQUES CUALITATIVOS AMPLIOS
+    // 3. BLOQUES CUALITATIVOS AMPLIOS (sin recorte de texto y con salto de página seguro)
     const drawTrimTextBlock = (title, content) => {
       const textVal = (content && String(content).trim() !== '')
         ? String(content).trim()
         : 'Sin observaciones adicionales registradas en este apartado.';
       doc.setFont("Roboto", "normal");
       doc.setFontSize(9);
-      const lines = doc.splitTextToSize(textVal, W - 38).slice(0, 8);
-      const boxH = Math.max(32, lines.length * 4.6 + 14);
+      const lines = doc.splitTextToSize(textVal, W - 38).slice(0, 35);
+      const boxH = Math.max(28, lines.length * 4.5 + 14);
+
+      if (y3 + boxH > H - 18) {
+        currentPageNum += 1;
+        doc.addPage();
+        drawInteriorHeader(
+          isFinal ? "Balance de Temporada (Continuación)" : "Balance Trimestral (Continuación)",
+          currentPageNum
+        );
+        y3 = 36;
+      }
 
       doc.setFillColor(255, 255, 255);
       doc.setDrawColor(...borderSoft);
@@ -2539,7 +2582,7 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
       doc.setFont("Roboto", "normal");
       doc.setFontSize(9);
       doc.text(lines, 21, y3 + 14);
-      y3 += boxH + 6;
+      y3 += boxH + 5.5;
     };
 
     drawTrimTextBlock(
@@ -2561,29 +2604,36 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
       informe.trimObjetivosProx
     );
 
-    // Sello Veredicto Global
+    // Sello Veredicto Global (siempre visible, salta de página si no cabe)
     const veredicto = (informe.valoracionGeneral || 'ALTA').toUpperCase();
     const verColor = veredicto === 'EXCEPCIONAL' ? [16, 185, 129] : veredicto === 'ALTA' ? [39, 46, 97] : veredicto === 'BAJA' ? [203, 53, 36] : [234, 179, 8];
-    if (y3 < H - 28) {
-      doc.setFillColor(...verColor);
-      doc.roundedRect(14, y3 + 2, W - 28, 14, 3.5, 3.5, 'F');
-      doc.setTextColor(255, 255, 255);
-      doc.setFont("Roboto", "bolditalic");
-      doc.setFontSize(11);
-      doc.text(
-        isFinal
-          ? `CALIFICACIÓN FINAL DE LA TEMPORADA:  ${veredicto}`
-          : `CALIFICACIÓN GLOBAL DEL TRIMESTRE:  ${veredicto}`,
-        W / 2,
-        y3 + 10.8,
-        { align: 'center' }
+    if (y3 + 18 > H - 16) {
+      currentPageNum += 1;
+      doc.addPage();
+      drawInteriorHeader(
+        isFinal ? "Calificación Final de Temporada" : "Calificación Global del Trimestre",
+        currentPageNum
       );
+      y3 = 36;
     }
+    doc.setFillColor(...verColor);
+    doc.roundedRect(14, y3 + 2, W - 28, 14, 3.5, 3.5, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("Roboto", "bolditalic");
+    doc.setFontSize(11);
+    doc.text(
+      isFinal
+        ? `CALIFICACIÓN FINAL DE LA TEMPORADA:  ${veredicto}`
+        : `CALIFICACIÓN GLOBAL DEL TRIMESTRE:  ${veredicto}`,
+      W / 2,
+      y3 + 10.8,
+      { align: 'center' }
+    );
 
     // =========================================================
     // PÁGINA 4+: HISTORIAL COMPLETO DE PARTIDOS DE LA TEMPORADA
     // =========================================================
-    let currentPageNum = 4;
+    currentPageNum += 1;
     doc.addPage();
     drawInteriorHeader(
       isFinal ? "Historial Completo de Partidos de la Temporada" : "Registro Oficial de Partidos y Actuaciones",
@@ -2714,11 +2764,18 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
 
     const cleanTag = isFinal
       ? `TEMPORADA_${seasonLabel.replace(/[^0-9a-zA-Z]/g, '-')}`
-      : trimLabel.replace(/\s+/g, '_').replace(/[^\w]/g, '');
-    doc.save(`INFORME_${isFinal ? 'FINAL' : 'TRIMESTRAL'}_${cleanTag}_${gk.name.replace(/\s+/g, '_').toUpperCase()}.pdf`);
+      : isParcial
+        ? `HASTA_${periodTo}`
+        : trimLabel.replace(/\s+/g, '_').replace(/[^\w]/g, '');
+    const filePrefix = isFinal ? 'FINAL' : isParcial ? 'PARCIAL' : 'TRIMESTRAL';
+    doc.save(`INFORME_${filePrefix}_${cleanTag}_${gk.name.replace(/\s+/g, '_').toUpperCase()}.pdf`);
     if (showNotification) {
       showNotification(
-        isFinal ? "Informe Final de Temporada exportado con éxito" : "Informe Trimestral exportado con éxito",
+        isFinal
+          ? "Informe Final de Temporada exportado con éxito"
+          : isParcial
+            ? "Corte Acumulado Hasta la Fecha exportado con éxito"
+            : "Informe Trimestral exportado con éxito",
         "success"
       );
     }
@@ -2731,8 +2788,40 @@ const exportarInformeTrimestralPDF = async (gk, informe, matches = [], rivals = 
 // ==========================================
 // GENERADOR UNIFICADO DE TODOS LOS INFORMES EN ESTILO VISION OS 360°
 // ==========================================
+// Helpers de fechas para Trimestres reales, Corte Hasta la Fecha y Temporada Completa
+const getTrimesterDefaultDates = (periodo = '1º Trimestre', seasonStr = '2026/27') => {
+  const m = String(seasonStr || '').match(/^(\d{4})[\/\-](\d{2,4})$/);
+  const startYr = m ? parseInt(m[1], 10) : new Date().getFullYear();
+  const endYr = startYr + 1;
+  const todayStr = new Date().toISOString().split('T')[0];
+
+  if (periodo === 'parcial') return { from: `${startYr}-08-01`, to: todayStr };
+  if (periodo === '2º Trimestre') return { from: `${endYr}-01-01`, to: `${endYr}-03-31` };
+  if (periodo === '3º Trimestre') return { from: `${endYr}-04-01`, to: `${endYr}-07-31` };
+  return { from: `${startYr}-08-01`, to: `${startYr}-12-31` }; // 1º Trimestre por defecto
+};
+
+const filterMatchesForReportPeriod = (matches = [], informe = {}, activeSeason = '2026/27') => {
+  if (!Array.isArray(matches)) return [];
+  if (informe?.tipo === 'final') return matches;
+
+  const seasonStr = informe?.trimTemporada || activeSeason || '2026/27';
+  const isParcial = informe?.tipo === 'parcial';
+  const defaults = getTrimesterDefaultDates(isParcial ? 'parcial' : (informe?.trimestrePeriodo || '1º Trimestre'), seasonStr);
+
+  const fromDate = informe?.trimFechaDesde || defaults.from;
+  const toDate = isParcial
+    ? (informe?.trimFechaHasta || informe?.fecha || defaults.to)
+    : (informe?.trimFechaHasta || defaults.to);
+
+  return matches.filter(mt => {
+    if (!mt?.date) return false;
+    return mt.date >= fromDate && mt.date <= toDate;
+  });
+};
+
 const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotification, matches = [], rivals = [], activeSeason = '2026/27') => {
-  if (informe?.tipo === 'trimestral' || informe?.tipo === 'final') {
+  if (informe?.tipo === 'trimestral' || informe?.tipo === 'parcial' || informe?.tipo === 'final') {
     return exportarInformeTrimestralPDF(gk, informe, matches, rivals, activeSeason, showNotification);
   }
 
@@ -3629,6 +3718,11 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
         { l: 'Torneos Convocado', v: informe.torneosConvocado || '0' },
         { l: 'Torneos Disputados', v: informe.torneosAsistidos || '0' }
       ], 4, "Datos de Competición");
+      drawBentoKpiRow([
+        { l: 'Ausencias · Lesión', v: informe.ausenciaLesion || '0', color: redAtm },
+        { l: 'Ausencias · Disciplina', v: informe.ausenciaDisciplina || '0', color: [234, 179, 8] },
+        { l: 'Ausencias · Dec. Técnica', v: informe.ausenciaDecTecnica || '0', color: navy }
+      ], 3, "Datos de Competición");
 
       drawSectionTitle("Valoración Deportiva · Cualidades Generales (1 a 4)", navy, "Cualidades Generales");
       drawDotsBentoGrid([
@@ -3805,10 +3899,13 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
       drawSectionTitle("Análisis Psicológico y Competitivo", royal, "Análisis Psicológico");
       drawBentoKpiRow([
         { l: 'Personalidad', v: informe.flashPersonalidad || '-' },
-        { l: 'Comunicación', v: informe.flashComunicacionTipo || '-' },
-        { l: 'Concentración', v: `${informe.flashConcentracionNota || '-'}/5`, color: royal },
-        { l: 'Resiliencia Error', v: `${informe.flashResilienciaNota || '-'}/5`, color: [16, 185, 129] }
-      ], 4, "Análisis Psicológico");
+        { l: 'Tipo de Comunicación', v: informe.flashComunicacionTipo || '-' }
+      ], 2, "Análisis Psicológico");
+      drawDotsBentoGrid([
+        { l: 'Comunicación', k: 'flashComunicacionNota' },
+        { l: 'Concentración', k: 'flashConcentracionNota' },
+        { l: 'Resiliencia ante el Error', k: 'flashResilienciaNota' }
+      ], 5, "Análisis Psicológico");
 
       drawSectionTitle("Observaciones Técnico-Tácticas en Juego", navy, "Valoración en Campo");
       drawVisionTextCard("Fase Ofensiva y Juego con el Pie", informe.flashObsOf, [16, 185, 129], true, "Valoración en Campo");
@@ -11921,6 +12018,7 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
 
   const REPORT_TYPES_META = [
     { id: 'trimestral', label: 'Trimestral', fullLabel: 'Informe Trimestral', badge: 'bg-cyan-500/25 text-cyan-200 border-cyan-300/40' },
+    { id: 'parcial', label: 'Hasta la Fecha', fullLabel: 'Corte Acumulado Hasta la Fecha', badge: 'bg-teal-500/25 text-teal-200 border-teal-300/45' },
     { id: 'final', label: 'Final Temp.', fullLabel: 'Informe Final de Temporada', badge: 'bg-amber-400/25 text-amber-200 border-amber-300/45' },
     { id: 'partido', label: 'Partido', fullLabel: 'Informe de Partido', badge: 'bg-sky-500/20 text-sky-300 border-sky-400/30' },
     { id: 'semestral', label: 'Semestral', fullLabel: 'Evaluación Semestral', badge: 'bg-indigo-500/20 text-indigo-300 border-indigo-400/30' },
@@ -11929,12 +12027,15 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
     { id: 'objetivos', label: 'Objetivos', fullLabel: 'Plan de Objetivos', badge: 'bg-rose-500/20 text-rose-300 border-rose-400/30' }
   ];
 
+  const defaultTrim1 = getTrimesterDefaultDates('1º Trimestre', activeSeason || '2026/27');
   const initialFormState = {
     fecha: new Date().toISOString().split('T')[0],
     titulo: '', contenido: '', rival: '', nota: '5',
-    // Trimestral Integral 360°
+    // Trimestral / Corte Parcial / Final Integral 360°
     trimestrePeriodo: '1º Trimestre',
     trimTemporada: activeSeason || '2026/27',
+    trimFechaDesde: defaultTrim1.from,
+    trimFechaHasta: defaultTrim1.to,
     trimValTecnica: '4',
     trimValTactica: '4',
     trimValFisica: '4',
@@ -12004,8 +12105,19 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
     if (!porteroSeleccionado) { showNotification("Debes seleccionar un portero", "error"); return; }
 
     const gkInfo = gks.find(g => g.id === porteroSeleccionado);
+    const isDossierType = tipoInforme === 'trimestral' || tipoInforme === 'parcial' || tipoInforme === 'final';
+    const snapshotExtra = isDossierType ? {
+      snapshotSkills: (informeEditId && Array.isArray(formData.snapshotSkills) && formData.snapshotSkills.length > 0)
+        ? formData.snapshotSkills
+        : (Array.isArray(gkInfo?.skills) ? gkInfo.skills.map(s => ({ ...s })) : []),
+      snapshotForm: (informeEditId && formData.snapshotForm !== undefined && formData.snapshotForm !== '')
+        ? formData.snapshotForm
+        : (gkInfo?.form ?? 5.0)
+    } : {};
+
     const informeAguardar = {
       ...formData,
+      ...snapshotExtra,
       tipo: tipoInforme,
       gkId: porteroSeleccionado,
       gkName: gkInfo?.name || 'Desconocido',
@@ -12256,13 +12368,15 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                 const meta = REPORT_TYPES_META.find(m => m.id === rep.tipo) || REPORT_TYPES_META[0];
                 const contextSub = rep.tipo === 'final'
                   ? `Temporada Completa · ${rep.trimTemporada || activeSeason}`
-                  : rep.tipo === 'trimestral'
-                    ? `${rep.trimestrePeriodo || '1º Trimestre'} · Temp. ${rep.trimTemporada || activeSeason}`
-                    : rep.tipo === 'torneo' && rep.titulo
-                      ? rep.titulo
-                      : rep.tipo === 'partido' && rep.rival
-                        ? `vs ${rep.rival}`
-                        : (gk.team || 'Atlético de Madrid');
+                  : rep.tipo === 'parcial'
+                    ? `Corte Acumulado · Temp. ${rep.trimTemporada || activeSeason}`
+                    : rep.tipo === 'trimestral'
+                      ? `${rep.trimestrePeriodo || '1º Trimestre'} · Temp. ${rep.trimTemporada || activeSeason}`
+                      : rep.tipo === 'torneo' && rep.titulo
+                        ? rep.titulo
+                        : rep.tipo === 'partido' && rep.rival
+                          ? `vs ${rep.rival}`
+                          : (gk.team || 'Atlético de Madrid');
 
                 // Resolver Logo del Torneo (o Escudo Rival si es Informe de Partido)
                 const tournamentLogo = rep.tipo === 'torneo' ? (rep.logoTorneo || '') : '';
@@ -12408,13 +12522,24 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                 <label className="block text-[10px] font-black uppercase tracking-widest text-sky-300 mb-2.5">
                   1. Modalidad de Informe
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {REPORT_TYPES_META.map(t => (
                     <button
                       key={t.id}
                       type="button"
-                      onClick={() => setTipoInforme(t.id)}
-                      className={`px-3 py-2.5 rounded-2xl text-[11px] font-black uppercase tracking-wider border transition-all text-center ${
+                      onClick={() => {
+                        setTipoInforme(t.id);
+                        if (!informeEditId) {
+                          if (t.id === 'parcial') {
+                            const r = getTrimesterDefaultDates('parcial', formData.trimTemporada || activeSeason);
+                            setFormData(prev => ({ ...prev, trimFechaDesde: r.from, trimFechaHasta: prev.fecha || r.to }));
+                          } else if (t.id === 'trimestral') {
+                            const r = getTrimesterDefaultDates(formData.trimestrePeriodo || '1º Trimestre', formData.trimTemporada || activeSeason);
+                            setFormData(prev => ({ ...prev, trimFechaDesde: r.from, trimFechaHasta: r.to }));
+                          }
+                        }
+                      }}
+                      className={`px-3 py-2.5 rounded-2xl text-[11px] font-black uppercase tracking-wider border transition-all text-center cursor-pointer ${
                         tipoInforme === t.id
                           ? 'bg-gradient-to-r from-sky-500 to-blue-600 text-white border-sky-300/50 shadow-md shadow-sky-500/25'
                           : 'bg-white/[0.06] hover:bg-white/[0.12] text-slate-300 border-white/10'
@@ -12476,26 +12601,43 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
             <div className="space-y-8 pb-10">
 
               {/* ============================================================== */}
-              {/* DOSSIER 360° (TRIMESTRAL Y FINAL DE TEMPORADA COMPLETA)        */}
+              {/* DOSSIER 360° (TRIMESTRAL, CORTE HASTA LA FECHA Y FINAL TEMP.)  */}
               {/* ============================================================== */}
-              {(tipoInforme === 'trimestral' || tipoInforme === 'final') && (() => {
+              {(tipoInforme === 'trimestral' || tipoInforme === 'parcial' || tipoInforme === 'final') && (() => {
                 const isFinalMode = tipoInforme === 'final';
-                const liveTrimStats = selectedGkPreview ? computeGkFullTrimestralStats(selectedGkPreview, matches) : null;
-                const gkSkills = (selectedGkPreview?.skills && selectedGkPreview.skills.length > 0) ? selectedGkPreview.skills : DUMMY_GOALKEEPER.skills;
+                const isParcialMode = tipoInforme === 'parcial';
+                const scopedPreviewMatches = filterMatchesForReportPeriod(
+                  matches,
+                  { ...formData, tipo: tipoInforme },
+                  activeSeason
+                );
+                const liveTrimStats = selectedGkPreview
+                  ? computeGkFullTrimestralStats(selectedGkPreview, scopedPreviewMatches)
+                  : null;
+                const gkSkills = (selectedGkPreview?.skills && selectedGkPreview.skills.length > 0)
+                  ? selectedGkPreview.skills
+                  : DUMMY_GOALKEEPER.skills;
 
                 return (
                   <div className="space-y-8 animate-in fade-in slide-in-from-bottom-3">
-                    {/* Configuración del Periodo (Trimestre vs Temporada Completa) */}
+                    {/* Configuración del Periodo (Trimestre exacto / Corte Hasta la Fecha / Temporada Completa) */}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                       <div>
                         <label className={labelClass}>
-                          {isFinalMode ? 'Alcance del Informe' : 'Trimestre Evaluado *'}
+                          {isFinalMode ? 'Alcance del Informe' : isParcialMode ? 'Tipo de Corte' : 'Trimestre Evaluado *'}
                         </label>
                         {isFinalMode ? (
                           <div className="h-[46px] px-4 rounded-2xl bg-gradient-to-r from-[#272E61] to-[#234194] text-white border border-amber-300/40 flex items-center gap-2.5 shadow-md">
                             <Trophy size={16} className="text-amber-300 shrink-0" />
                             <span className="text-xs font-black uppercase tracking-wider truncate">
-                              Temporada Completa
+                              Temporada Completa (Todos los Trim.)
+                            </span>
+                          </div>
+                        ) : isParcialMode ? (
+                          <div className="h-[46px] px-4 rounded-2xl bg-gradient-to-r from-teal-700 to-cyan-700 text-white border border-teal-300/40 flex items-center gap-2.5 shadow-md">
+                            <CalendarDays size={16} className="text-teal-200 shrink-0" />
+                            <span className="text-xs font-black uppercase tracking-wider truncate">
+                              Acumulado Hasta la Fecha
                             </span>
                           </div>
                         ) : (
@@ -12504,7 +12646,15 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                               <button
                                 key={q}
                                 type="button"
-                                onClick={() => setFormData(prev => ({ ...prev, trimestrePeriodo: q }))}
+                                onClick={() => {
+                                  const r = getTrimesterDefaultDates(q, formData.trimTemporada || activeSeason);
+                                  setFormData(prev => ({
+                                    ...prev,
+                                    trimestrePeriodo: q,
+                                    trimFechaDesde: r.from,
+                                    trimFechaHasta: r.to
+                                  }));
+                                }}
                                 className={`py-3 px-2 rounded-2xl text-[11px] font-black uppercase tracking-wider border transition-all cursor-pointer ${
                                   formData.trimestrePeriodo === q
                                     ? 'bg-[#272E61] dark:bg-sky-500 text-white border-blue-400/40 shadow-md'
@@ -12529,17 +12679,69 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                         />
                       </div>
                       <div>
-                        <label className={labelClass}>Fecha de Emisión</label>
+                        <label className={labelClass}>
+                          {isParcialMode ? 'Fecha de Corte (Hasta) *' : 'Fecha de Emisión'}
+                        </label>
                         <input
                           type="date"
                           name="fecha"
                           value={formData.fecha}
-                          onChange={handleChange}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setFormData(prev => ({
+                              ...prev,
+                              fecha: v,
+                              ...(isParcialMode ? { trimFechaHasta: v } : {})
+                            }));
+                          }}
                           className={`${inputClass} [color-scheme:light] dark:[color-scheme:dark]`}
                           required
                         />
                       </div>
                     </div>
+
+                    {/* Rango exacto de partidos incluidos (editable en Trimestral y Parcial) */}
+                    {!isFinalMode && (
+                      <div className="rounded-2xl p-4 bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200/80 dark:border-white/10 grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+                        <div className="sm:col-span-4">
+                          <span className="block text-[10px] font-black uppercase tracking-widest text-[#272E61] dark:text-sky-300">
+                            Filtro Exacto de Partidos
+                          </span>
+                          <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                            {isParcialMode
+                              ? 'Incluye todos los partidos disputados desde inicio de temporada hasta la fecha de corte.'
+                              : 'Solo contabiliza los partidos disputados dentro de estas fechas (conserva los números exactos aunque lo descargues meses después).'}
+                          </span>
+                        </div>
+                        <div className="sm:col-span-4">
+                          <label className={labelClass}>Desde fecha</label>
+                          <input
+                            type="date"
+                            name="trimFechaDesde"
+                            value={formData.trimFechaDesde || ''}
+                            onChange={handleChange}
+                            className={`${inputClass} !py-2.5 [color-scheme:light] dark:[color-scheme:dark]`}
+                          />
+                        </div>
+                        <div className="sm:col-span-4">
+                          <label className={labelClass}>Hasta fecha</label>
+                          <input
+                            type="date"
+                            name="trimFechaHasta"
+                            value={formData.trimFechaHasta || ''}
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              setFormData(prev => ({
+                                ...prev,
+                                trimFechaHasta: v,
+                                ...(isParcialMode ? { fecha: v } : {})
+                              }));
+                            }}
+                            className={`${inputClass} !py-2.5 [color-scheme:light] dark:[color-scheme:dark]`}
+                          />
+                        </div>
+                      </div>
+                    )}
 
                     {/* VISTA PREVIA AUTOMÁTICA EN TIEMPO REAL DE TODO LO QUE INCLUIRÁ EL DOSSIER PDF */}
                     {selectedGkPreview && liveTrimStats ? (
