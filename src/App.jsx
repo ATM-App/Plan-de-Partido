@@ -12017,15 +12017,97 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
   ];
 
   const REPORT_TYPES_META = [
-    { id: 'trimestral', label: 'Trimestral', fullLabel: 'Informe Trimestral', badge: 'bg-cyan-500/25 text-cyan-200 border-cyan-300/40' },
-    { id: 'parcial', label: 'Hasta la Fecha', fullLabel: 'Corte Acumulado Hasta la Fecha', badge: 'bg-teal-500/25 text-teal-200 border-teal-300/45' },
-    { id: 'final', label: 'Final Temp.', fullLabel: 'Informe Final de Temporada', badge: 'bg-amber-400/25 text-amber-200 border-amber-300/45' },
-    { id: 'partido', label: 'Partido', fullLabel: 'Informe de Partido', badge: 'bg-sky-500/20 text-sky-300 border-sky-400/30' },
-    { id: 'semestral', label: 'Semestral', fullLabel: 'Evaluación Semestral', badge: 'bg-indigo-500/20 text-indigo-300 border-indigo-400/30' },
-    { id: 'torneo', label: 'Torneo', fullLabel: 'Informe de Torneo', badge: 'bg-amber-500/20 text-amber-300 border-amber-400/30' },
-    { id: 'flash', label: 'Flash Scouting', fullLabel: 'Scouting Flash', badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30' },
-    { id: 'objetivos', label: 'Objetivos', fullLabel: 'Plan de Objetivos', badge: 'bg-rose-500/20 text-rose-300 border-rose-400/30' }
+    { id: 'trimestral', label: 'Trimestral', fullLabel: 'Informe Trimestral', badge: 'bg-cyan-500/25 text-cyan-200 border-cyan-300/40', iconColor: 'text-cyan-300 bg-cyan-400/15 border-cyan-300/25' },
+    { id: 'parcial', label: 'Hasta la Fecha', fullLabel: 'Corte Acumulado Hasta la Fecha', badge: 'bg-teal-500/25 text-teal-200 border-teal-300/45', iconColor: 'text-teal-300 bg-teal-400/15 border-teal-300/25' },
+    { id: 'final', label: 'Final Temp.', fullLabel: 'Informe Final de Temporada', badge: 'bg-amber-400/25 text-amber-200 border-amber-300/45', iconColor: 'text-amber-300 bg-amber-400/15 border-amber-300/25' },
+    { id: 'partido', label: 'Partido', fullLabel: 'Informe de Partido', badge: 'bg-sky-500/20 text-sky-300 border-sky-400/30', iconColor: 'text-sky-300 bg-sky-400/15 border-sky-300/25' },
+    { id: 'semestral', label: 'Semestral', fullLabel: 'Evaluación Semestral', badge: 'bg-indigo-500/20 text-indigo-300 border-indigo-400/30', iconColor: 'text-indigo-300 bg-indigo-400/15 border-indigo-300/25' },
+    { id: 'torneo', label: 'Torneo', fullLabel: 'Informe de Torneo', badge: 'bg-amber-500/20 text-amber-300 border-amber-400/30', iconColor: 'text-amber-400 bg-amber-500/15 border-amber-400/25' },
+    { id: 'flash', label: 'Flash Scouting', fullLabel: 'Scouting Flash', badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30', iconColor: 'text-emerald-300 bg-emerald-400/15 border-emerald-300/25' },
+    { id: 'objetivos', label: 'Objetivos', fullLabel: 'Plan de Objetivos', badge: 'bg-rose-500/20 text-rose-300 border-rose-400/30', iconColor: 'text-rose-300 bg-rose-400/15 border-rose-300/25' }
   ];
+
+  const renderModalityIcon = (typeId, size = 14) => {
+    const props = {
+      width: size,
+      height: size,
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: "2.2",
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      className: "shrink-0"
+    };
+    switch (typeId) {
+      case 'trimestral': // Calendario por bloques trimestrales
+        return (
+          <svg {...props}>
+            <rect x="3" y="4" width="18" height="18" rx="3" />
+            <path d="M16 2v4M8 2v4M3 10h18" />
+            <path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01" />
+          </svg>
+        );
+      case 'parcial': // Reloj / corte acumulado al día
+        return (
+          <svg {...props}>
+            <circle cx="12" cy="12" r="9" />
+            <polyline points="12 7 12 12 15.5 14" />
+          </svg>
+        );
+      case 'final': // Medalla de cierre de temporada
+        return (
+          <svg {...props}>
+            <circle cx="12" cy="8" r="5" />
+            <path d="M8.5 12.2 7 21l5-2.5L17 21l-1.5-8.8" />
+          </svg>
+        );
+      case 'partido': // Terreno de juego / partido oficial
+        return (
+          <svg {...props}>
+            <rect x="2" y="5" width="20" height="14" rx="2" />
+            <line x1="12" y1="5" x2="12" y2="19" />
+            <circle cx="12" cy="12" r="2.8" />
+            <path d="M2 9h3v6H2M22 9h-3v6h3" />
+          </svg>
+        );
+      case 'semestral': // Expediente / evaluación semestral
+        return (
+          <svg {...props}>
+            <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+            <rect x="9" y="3" width="6" height="4" rx="1" />
+            <path d="M9 14l2 2 4-4" />
+          </svg>
+        );
+      case 'torneo': // Copa / trofeo de torneo
+        return (
+          <svg {...props}>
+            <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+            <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+            <path d="M4 22h16" />
+            <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" />
+            <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" />
+            <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
+          </svg>
+        );
+      case 'flash': // Rayo / scouting flash
+        return (
+          <svg {...props}>
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+          </svg>
+        );
+      case 'objetivos': // Diana de objetivos
+        return (
+          <svg {...props}>
+            <circle cx="12" cy="12" r="9" />
+            <circle cx="12" cy="12" r="5" />
+            <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+          </svg>
+        );
+      default:
+        return null;
+    }
+  };
 
   const defaultTrim1 = getTrimesterDefaultDates('1º Trimestre', activeSeason || '2026/27');
   const initialFormState = {
@@ -12329,13 +12411,14 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                   key={t.id}
                   type="button"
                   onClick={() => setHistTypeFilter(t.id)}
-                  className={`px-3.5 py-2 rounded-full text-[10px] font-black uppercase tracking-widest border transition-all ${
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[10px] font-black uppercase tracking-widest border transition-all cursor-pointer ${
                     histTypeFilter === t.id
                       ? 'bg-[#142042] dark:bg-sky-500 text-white border-blue-400/40 shadow-md'
                       : 'bg-white/80 dark:bg-slate-800/70 backdrop-blur-md border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-blue-950 dark:hover:text-white'
                   }`}
                 >
-                  {t.label}
+                  {t.id !== 'todos' && renderModalityIcon(t.id, 12)}
+                  <span>{t.label}</span>
                 </button>
               ))}
             </div>
@@ -12522,32 +12605,42 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                 <label className="block text-[10px] font-black uppercase tracking-widest text-sky-300 mb-2.5">
                   1. Modalidad de Informe
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {REPORT_TYPES_META.map(t => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => {
-                        setTipoInforme(t.id);
-                        if (!informeEditId) {
-                          if (t.id === 'parcial') {
-                            const r = getTrimesterDefaultDates('parcial', formData.trimTemporada || activeSeason);
-                            setFormData(prev => ({ ...prev, trimFechaDesde: r.from, trimFechaHasta: prev.fecha || r.to }));
-                          } else if (t.id === 'trimestral') {
-                            const r = getTrimesterDefaultDates(formData.trimestrePeriodo || '1º Trimestre', formData.trimTemporada || activeSeason);
-                            setFormData(prev => ({ ...prev, trimFechaDesde: r.from, trimFechaHasta: r.to }));
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {REPORT_TYPES_META.map(t => {
+                    const isSelected = tipoInforme === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => {
+                          setTipoInforme(t.id);
+                          if (!informeEditId) {
+                            if (t.id === 'parcial') {
+                              const r = getTrimesterDefaultDates('parcial', formData.trimTemporada || activeSeason);
+                              setFormData(prev => ({ ...prev, trimFechaDesde: r.from, trimFechaHasta: prev.fecha || r.to }));
+                            } else if (t.id === 'trimestral') {
+                              const r = getTrimesterDefaultDates(formData.trimestrePeriodo || '1º Trimestre', formData.trimTemporada || activeSeason);
+                              setFormData(prev => ({ ...prev, trimFechaDesde: r.from, trimFechaHasta: r.to }));
+                            }
                           }
-                        }
-                      }}
-                      className={`px-3 py-2.5 rounded-2xl text-[11px] font-black uppercase tracking-wider border transition-all text-center cursor-pointer ${
-                        tipoInforme === t.id
-                          ? 'bg-gradient-to-r from-sky-500 to-blue-600 text-white border-sky-300/50 shadow-md shadow-sky-500/25'
-                          : 'bg-white/[0.06] hover:bg-white/[0.12] text-slate-300 border-white/10'
-                      }`}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
+                        }}
+                        className={`px-3 py-2.5 rounded-2xl text-[11px] font-black uppercase tracking-wider border transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                          isSelected
+                            ? 'bg-gradient-to-r from-sky-500 to-blue-600 text-white border-sky-300/60 shadow-lg shadow-sky-500/25 scale-[1.01]'
+                            : 'bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 border-white/10 hover:border-white/25'
+                        }`}
+                      >
+                        <span className={`w-6 h-6 rounded-lg flex items-center justify-center border shrink-0 transition-colors ${
+                          isSelected
+                            ? 'bg-white/20 text-white border-white/30'
+                            : (t.iconColor || 'bg-white/10 text-sky-300 border-white/15')
+                        }`}>
+                          {renderModalityIcon(t.id, 13)}
+                        </span>
+                        <span className="truncate">{t.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
