@@ -3458,16 +3458,12 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
       });
       const mediaG = tMatches.length > 0 ? (golesTot / tMatches.length).toFixed(2) : '0.00';
 
-      drawSectionTitle("Estadísticas y Contexto de Competición", redAtm, "Estadísticas del Torneo");
+      drawSectionTitle("Estadísticas del Torneo", redAtm, "Estadísticas del Torneo");
       drawBentoKpiRow([
         { l: 'Partidos Jugados', v: tMatches.length, color: royal },
         { l: 'Minutos Totales', v: `${minsTot}'`, color: [2, 132, 199] },
         { l: 'Goles Encajados', v: golesTot, color: redAtm },
-        { l: 'Media G.C. / Part.', v: mediaG },
-        { l: 'Nivel Rivales', v: `${informe.ctxNivel || '-'}/5` },
-        { l: 'Logística / Hotel', v: `${informe.ctxLogistica || '-'}/5` },
-        { l: 'Carga / Recup.', v: `${informe.ctxCarga || '-'}/5` },
-        { l: 'Instalaciones', v: `${informe.ctxInstalaciones || '-'}/5` }
+        { l: 'Media G.C. / Part.', v: mediaG }
       ], 4, "Estadísticas del Torneo");
 
       // Pre-cargar escudos opcionales y banderas HD de cada partido del torneo
@@ -3559,32 +3555,46 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
         curY += 4;
       }
 
-      drawSectionTitle("Estado Médico y Disponibilidad", royal, "Contexto Médico y Psicológico");
-      drawBentoKpiRow([
-        { l: 'Estado Médico Inicial', v: informe.medInicial || 'Óptimo', color: [16, 185, 129] },
-        { l: 'Incidencias en Torneo', v: informe.medIncidencias || 'Ninguna' }
-      ], 2, "Contexto Médico y Psicológico");
-
-      drawSectionTitle("Perfil Psicológico y Actitudinal (1 a 5)", redAtm, "Evaluación Psicológica y Táctica");
+      drawSectionTitle("3. Contexto del Torneo y Estado Físico", royal, "Contexto del Torneo y Estado Físico");
+      if (informe.hotelTorneo) {
+        drawVisionTextCard("Alojamiento / Hotel", informe.hotelTorneo, navy, false, "Contexto del Torneo y Estado Físico");
+      }
       drawDotsBentoGrid([
-        { l: 'Personalidad', k: 'valPersonalidad' },
+        { l: 'Nivel de Rivales', k: 'ctxNivel' },
+        { l: 'Logística y Hotel', k: 'ctxLogistica' },
+        { l: 'Tiempos Recuperación', k: 'ctxCarga' },
+        { l: 'Campos / Arbitraje', k: 'ctxInstalaciones' }
+      ], 5, "Contexto del Torneo y Estado Físico");
+      drawBentoKpiRow([
+        { l: 'Estado Inicial Médico', v: informe.medInicial || 'Óptimo', color: [16, 185, 129] },
+        { l: 'Incidencias Torneo', v: informe.medIncidencias || 'Ninguna' }
+      ], 2, "Contexto del Torneo y Estado Físico");
+
+      drawSectionTitle("4. Análisis del Portero · Psicología y Liderazgo (1 a 5)", redAtm, "Análisis del Portero");
+      drawDotsBentoGrid([
+        { l: 'Personalidad en Portería', k: 'valPersonalidad' },
         { l: 'Gestión del Error', k: 'valError' },
         { l: 'Capacidad de Mando', k: 'valMando' },
         { l: 'Mentalidad Competitiva', k: 'valMentalidad' },
-        { l: 'Concentración', k: 'valConc' },
-        { l: 'Actitud tras Gol', k: 'valActitudGol' },
+        { l: 'Nivel de Concentración', k: 'valConc' },
+        { l: 'Actitud tras Gol Encajado', k: 'valActitudGol' },
         { l: 'Confianza', k: 'valConfianza' }
-      ], 5, "Evaluación Psicológica y Táctica");
+      ], 5, "Análisis del Portero");
 
-      drawSectionTitle("Evolución Competitiva y Táctica (1 a 5)", royal, "Evaluación Psicológica y Táctica");
+      drawSectionTitle("Evolución y Adaptación (1 a 5)", royal, "Análisis del Portero");
       drawDotsBentoGrid([
-        { l: '1º vs Último Partido', k: 'valPrimerUltimo' },
-        { l: 'Rendimiento 1 vs 1', k: 'val1v1' },
-        { l: 'Adaptación al Ritmo', k: 'valRitmo' },
-        { l: 'Organización Def.', k: 'valOrg' },
-        { l: 'Adaptación Entorno', k: 'valEntorno' },
+        { l: 'Primer vs Último Partido', k: 'valPrimerUltimo' },
+        { l: 'Mejora o Bajón Rend.', k: 'valMejoraBajon' },
+        { l: 'Adaptación Ritmo Comp.', k: 'valRitmo' },
+        { l: 'Adaptación Entorno', k: 'valEntorno' }
+      ], 5, "Análisis del Portero");
+
+      drawSectionTitle("Técnico / Táctico Específico (1 a 5)", navy, "Técnico / Táctico Específico");
+      drawDotsBentoGrid([
+        { l: 'Rendimiento en 1vs1', k: 'val1v1' },
+        { l: 'Organización del Equipo', k: 'valOrg' },
         { l: 'Comunicación', k: 'valCom' }
-      ], 5, "Evaluación Psicológica y Táctica");
+      ], 5, "Técnico / Táctico Específico");
 
       drawSectionTitle("Conclusiones del Cuerpo Técnico", navy, "Conclusiones del Torneo");
       drawVisionTextCard("Puntos Positivos Destacables", informe.obsPos, [16, 185, 129], false, "Conclusiones del Torneo");
