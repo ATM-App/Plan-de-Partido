@@ -3555,22 +3555,28 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
         curY += 4;
       }
 
-      drawSectionTitle("3. Contexto del Torneo y Estado Físico", royal, "Contexto del Torneo y Estado Físico");
+      // Debajo de la tabla de partidos (cierra la Página 2 limpia)
+      drawSectionTitle("Estado Médico y Disponibilidad", royal, "Estado Médico y Disponibilidad");
+      drawBentoKpiRow([
+        { l: 'Estado Inicial Médico', v: informe.medInicial || 'Óptimo', color: [16, 185, 129] },
+        { l: 'Incidencias Torneo', v: informe.medIncidencias || 'Ninguna' }
+      ], 2, "Estado Médico y Disponibilidad");
+
+      // Página 3 dedicada íntegra a los puntos 3 y 4 seguidos (sin cortes)
+      addInteriorPage("Evaluación del Torneo y Análisis del Portero");
+
+      drawSectionTitle("3. Contexto del Torneo y Evaluación del Evento (1 a 5)", royal, "Evaluación del Torneo y Análisis del Portero");
       if (informe.hotelTorneo) {
-        drawVisionTextCard("Alojamiento / Hotel", informe.hotelTorneo, navy, false, "Contexto del Torneo y Estado Físico");
+        drawVisionTextCard("Alojamiento / Hotel", informe.hotelTorneo, navy, false, "Evaluación del Torneo y Análisis del Portero");
       }
       drawDotsBentoGrid([
         { l: 'Nivel de Rivales', k: 'ctxNivel' },
         { l: 'Logística y Hotel', k: 'ctxLogistica' },
         { l: 'Tiempos Recuperación', k: 'ctxCarga' },
         { l: 'Campos / Arbitraje', k: 'ctxInstalaciones' }
-      ], 5, "Contexto del Torneo y Estado Físico");
-      drawBentoKpiRow([
-        { l: 'Estado Inicial Médico', v: informe.medInicial || 'Óptimo', color: [16, 185, 129] },
-        { l: 'Incidencias Torneo', v: informe.medIncidencias || 'Ninguna' }
-      ], 2, "Contexto del Torneo y Estado Físico");
+      ], 5, "Evaluación del Torneo y Análisis del Portero");
 
-      drawSectionTitle("4. Análisis del Portero · Psicología y Liderazgo (1 a 5)", redAtm, "Análisis del Portero");
+      drawSectionTitle("4. Análisis del Portero · Psicología y Liderazgo (1 a 5)", redAtm, "Evaluación del Torneo y Análisis del Portero");
       drawDotsBentoGrid([
         { l: 'Personalidad en Portería', k: 'valPersonalidad' },
         { l: 'Gestión del Error', k: 'valError' },
@@ -3579,29 +3585,32 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
         { l: 'Nivel de Concentración', k: 'valConc' },
         { l: 'Actitud tras Gol Encajado', k: 'valActitudGol' },
         { l: 'Confianza', k: 'valConfianza' }
-      ], 5, "Análisis del Portero");
+      ], 5, "Evaluación del Torneo y Análisis del Portero");
 
-      drawSectionTitle("Evolución y Adaptación (1 a 5)", royal, "Análisis del Portero");
+      drawSectionTitle("Evolución y Adaptación (1 a 5)", royal, "Evaluación del Torneo y Análisis del Portero");
       drawDotsBentoGrid([
         { l: 'Primer vs Último Partido', k: 'valPrimerUltimo' },
         { l: 'Mejora o Bajón Rend.', k: 'valMejoraBajon' },
         { l: 'Adaptación Ritmo Comp.', k: 'valRitmo' },
         { l: 'Adaptación Entorno', k: 'valEntorno' }
-      ], 5, "Análisis del Portero");
+      ], 5, "Evaluación del Torneo y Análisis del Portero");
 
-      drawSectionTitle("Técnico / Táctico Específico (1 a 5)", navy, "Técnico / Táctico Específico");
+      drawSectionTitle("Técnico / Táctico Específico (1 a 5)", navy, "Evaluación del Torneo y Análisis del Portero");
       drawDotsBentoGrid([
         { l: 'Rendimiento en 1vs1', k: 'val1v1' },
         { l: 'Organización del Equipo', k: 'valOrg' },
         { l: 'Comunicación', k: 'valCom' }
-      ], 5, "Técnico / Táctico Específico");
+      ], 5, "Evaluación del Torneo y Análisis del Portero");
 
-      drawSectionTitle("Conclusiones del Cuerpo Técnico", navy, "Conclusiones del Torneo");
-      drawVisionTextCard("Puntos Positivos Destacables", informe.obsPos, [16, 185, 129], false, "Conclusiones del Torneo");
-      drawVisionTextCard("Áreas Prioritarias de Mejora", informe.obsImprovements, redAtm, false, "Conclusiones del Torneo");
-      drawVisionTextCard("Acciones Decisivas", informe.obsDecisivas, royal, false, "Conclusiones del Torneo");
-      drawVisionTextCard("Rendimiento en Tandas de Penaltis", informe.obsPenaltis, navy, false, "Conclusiones del Torneo");
-      drawVerdictBanner("EVALUACIÓN GLOBAL DEL TORNEO", informe.valoracionGeneral || 'ALTA', "Conclusiones del Torneo");
+      // Página 4 dedicada íntegra a Conclusiones del Cuerpo Técnico y Evaluación Global
+      addInteriorPage("Conclusiones y Valoración Final");
+
+      drawSectionTitle("5. Conclusiones del Cuerpo Técnico", navy, "Conclusiones y Valoración Final");
+      drawVisionTextCard("Puntos Positivos Destacables", informe.obsPos, [16, 185, 129], false, "Conclusiones y Valoración Final");
+      drawVisionTextCard("Áreas Prioritarias de Mejora", informe.obsImprovements, redAtm, false, "Conclusiones y Valoración Final");
+      drawVisionTextCard("Acciones Decisivas", informe.obsDecisivas, royal, false, "Conclusiones y Valoración Final");
+      drawVisionTextCard("Rendimiento en Tandas de Penaltis", informe.obsPenaltis, navy, false, "Conclusiones y Valoración Final");
+      drawVerdictBanner("EVALUACIÓN GLOBAL DEL TORNEO", informe.valoracionGeneral || 'ALTA', "Conclusiones y Valoración Final");
     }
 
     // 3. EVALUACIÓN SEMESTRAL VISION OS
