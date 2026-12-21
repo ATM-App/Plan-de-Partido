@@ -5288,6 +5288,81 @@ export default function App() {
     }
   };
 
+  const handleSaveGoalkeeper = async (rawData) => {
+    const { _syncSkillsToAll, ...gkPayload } = rawData || {};
+    const prevGk = editingGk;
+    const savedId = await handleSaveDoc('goalkeepers', gkPayload, !prevGk, "Portero guardado");
+    if (!savedId) return;
+
+    if (_syncSkillsToAll && db && Array.isArray(gkPayload.skills) && gkPayload.skills.length > 0) {
+      const normSk = (s) =>
+        String(s || '')
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+      const templateSkills = gkPayload.skills;
+      const oldTemplateSkills = (Array.isArray(prevGk?.skills) && prevGk.skills.length > 0)
+        ? prevGk.skills
+        : DUMMY_GOALKEEPER.skills;
+
+      const resolveScore = (list, newSubj, oldSubj, idx, fallbackVal) => {
+        const arr = Array.isArray(list) ? list : [];
+        const kNew = normSk(newSubj);
+        const byNew = kNew ? arr.find(x => normSk(x?.subject) === kNew) : null;
+        if (byNew && byNew.A !== undefined) return Math.max(0, Math.min(100, parseInt(byNew.A) || 0));
+
+        const kOld = normSk(oldSubj);
+        const byOld = kOld ? arr.find(x => normSk(x?.subject) === kOld) : null;
+        if (byOld && byOld.A !== undefined) return Math.max(0, Math.min(100, parseInt(byOld.A) || 0));
+
+        if (idx < oldTemplateSkills.length && arr[idx] && arr[idx].A !== undefined) {
+          return Math.max(0, Math.min(100, parseInt(arr[idx].A) || 0));
+        }
+        return fallbackVal;
+      };
+
+      const others = goalkeepers.filter(g => g.id !== savedId);
+      try {
+        await Promise.all(others.map((other) => {
+          const otherCurrent = (Array.isArray(other.skills) && other.skills.length > 0) ? other.skills : DUMMY_GOALKEEPER.skills;
+          const otherAvg = Math.round(otherCurrent.reduce((acc, s) => acc + (Number(s.A) || 0), 0) / (otherCurrent.length || 1)) || 70;
+          const otherInit = (Array.isArray(other.initialSkills) && other.initialSkills.length > 0) ? other.initialSkills : otherCurrent;
+
+          const nextSkills = templateSkills.map((tpl, idx) => ({
+            subject: tpl.subject,
+            A: resolveScore(otherCurrent, tpl.subject, oldTemplateSkills[idx]?.subject, idx, otherAvg),
+            fullMark: 100
+          }));
+
+          const nextInitialSkills = templateSkills.map((tpl, idx) => ({
+            subject: tpl.subject,
+            A: resolveScore(otherInit, tpl.subject, oldTemplateSkills[idx]?.subject, idx, nextSkills[idx].A),
+            fullMark: 100
+          }));
+
+          return setDoc(
+            doc(db, 'artifacts', appId, 'public', 'data', 'goalkeepers', other.id),
+            { skills: nextSkills, initialSkills: nextInitialSkills },
+            { merge: true }
+          );
+        }));
+        showNotification(`Atributos sincronizados en los ${others.length + 1} porteros`);
+      } catch (err) {
+        console.error("Error sincronizando atributos globales:", err);
+        showNotification("Portero guardado, pero falló la sincronización global", "error");
+      }
+    }
+
+    setIsGkFormOpen(false);
+    if (!prevGk) {
+      setSelectedGkId(savedId);
+      setCurrentModule('reporte_detalle');
+    }
+  };
+
   const handleSaveProfile = async (profileData) => {
     const updateData = { ...profileData };
     if (updateData.newPassword) {
@@ -5942,7 +6017,7 @@ export default function App() {
         </div>
 
         {/* MODALES GLOBALES */}
-        {isGkFormOpen && <GkFormModalPro initialData={editingGk} users={usersList} onClose={() => setIsGkFormOpen(false)} onSave={(data) => handleSaveDoc('goalkeepers', data, !editingGk, "Portero guardado").then(id => {if(id){setIsGkFormOpen(false); if(!editingGk){setSelectedGkId(id); setCurrentModule('reporte_detalle');}}})} theme={theme} darkMode={darkMode} />}
+        {isGkFormOpen && <GkFormModalPro initialData={editingGk} users={usersList} onClose={() => setIsGkFormOpen(false)} onSave={handleSaveGoalkeeper} theme={theme} darkMode={darkMode} />}
         
         {/* --- MODAL DE RIVAL CON ETIQUETA DE CREADOR --- */}
         {isRivalFormOpen && <RivalFormModal initialData={editingRival} onClose={() => setIsRivalFormOpen(false)} onSave={(data) => {
@@ -9432,19 +9507,54 @@ function ModuleComparador({ gks = [], matches = [], activeSeason, theme, darkMod
   const stats1 = useMemo(() => computeGkLiveStats(gk1), [gk1, matches]);
   const stats2 = useMemo(() => computeGkLiveStats(gk2), [gk2, matches]);
 
+  const normalizeSkillKey = (str) =>
+    String(str || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
   const radarData = useMemo(() => {
     if (!gk1 || !gk2) return [];
     const baseSkills1 = (Array.isArray(gk1.skills) && gk1.skills.length > 0) ? gk1.skills : DUMMY_GOALKEEPER.skills;
     const baseSkills2 = (Array.isArray(gk2.skills) && gk2.skills.length > 0) ? gk2.skills : DUMMY_GOALKEEPER.skills;
-    return baseSkills1.map(s1 => {
-      const s2 = baseSkills2.find(s => s.subject === s1.subject);
-      return {
-        subject: s1.subject,
+
+    const map2 = new Map();
+    baseSkills2.forEach(s => {
+      const k = normalizeSkillKey(s.subject);
+      if (k && !map2.has(k)) map2.set(k, s);
+    });
+
+    const seenKeys = new Set();
+    const merged = [];
+
+    baseSkills1.forEach(s1 => {
+      const k = normalizeSkillKey(s1.subject);
+      if (!k || seenKeys.has(k)) return;
+      seenKeys.add(k);
+      const s2 = map2.get(k);
+      merged.push({
+        subject: String(s1.subject || '').trim(),
         A: Number(s1.A) || 0,
         B: s2 ? (Number(s2.A) || 0) : 0,
         fullMark: 100
-      };
+      });
     });
+
+    baseSkills2.forEach(s2 => {
+      const k = normalizeSkillKey(s2.subject);
+      if (!k || seenKeys.has(k)) return;
+      seenKeys.add(k);
+      merged.push({
+        subject: String(s2.subject || '').trim(),
+        A: 0,
+        B: Number(s2.A) || 0,
+        fullMark: 100
+      });
+    });
+
+    return merged;
   }, [gk1, gk2]);
 
   return (
@@ -9540,19 +9650,25 @@ function ModuleComparador({ gks = [], matches = [], activeSeason, theme, darkMod
             </div>
 
             {/* Desglose rápido numérico de skills */}
-            <div className="grid grid-cols-5 gap-1.5 pt-3 border-t border-white/10">
-              {radarData.map((item, idx) => (
-                <div key={idx} className="bg-white/[0.04] border border-white/10 rounded-xl p-2 text-center">
-                  <span className="block text-[8px] font-black uppercase tracking-wider text-slate-400 truncate" title={item.subject}>
-                    {item.subject.substring(0, 6)}
-                  </span>
-                  <div className="flex items-center justify-center gap-1 mt-1 text-[11px] font-black tabular-nums">
-                    <span className="text-sky-400">{item.A}</span>
-                    <span className="text-white/25">/</span>
-                    <span className="text-rose-400">{item.B}</span>
+            <div className={`grid gap-1.5 pt-3 border-t border-white/10 ${radarData.length <= 5 ? 'grid-cols-3 sm:grid-cols-5' : 'grid-cols-3 sm:grid-cols-4'}`}>
+              {radarData.map((item, idx) => {
+                const shortLabel = String(item.subject || '')
+                  .trim()
+                  .replace(/^juego\s+de\s+/i, 'J. ')
+                  .replace(/^juego\s+/i, 'J. ');
+                return (
+                  <div key={idx} className="bg-white/[0.04] border border-white/10 rounded-xl p-2 text-center">
+                    <span className="block text-[8px] font-black uppercase tracking-wider text-slate-400 truncate" title={item.subject}>
+                      {shortLabel}
+                    </span>
+                    <div className="flex items-center justify-center gap-1 mt-1 text-[11px] font-black tabular-nums">
+                      <span className="text-sky-400">{item.A}</span>
+                      <span className="text-white/25">/</span>
+                      <span className="text-rose-400">{item.B}</span>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -14061,6 +14177,8 @@ function GkFormModalPro({ initialData, users = [], onClose, onSave, theme, darkM
     setSkillEditMode('actual');
   };
 
+  const [syncSkillsToAll, setSyncSkillsToAll] = useState(false);
+
   const handleResetDefaultSkills = () => {
     setFormData(prev => ({
       ...prev,
@@ -14095,7 +14213,8 @@ function GkFormModalPro({ initialData, users = [], onClose, onSave, theme, darkM
       ...formData,
       age: computedAge,
       skills: cleanedSkills,
-      initialSkills: cleanedInitialSkills
+      initialSkills: cleanedInitialSkills,
+      _syncSkillsToAll: syncSkillsToAll
     });
   };
 
@@ -14479,6 +14598,34 @@ function GkFormModalPro({ initialData, users = [], onClose, onSave, theme, darkM
                       <Plus size={12} /> Añadir Atributo
                     </button>
                   )}
+                </div>
+              </div>
+
+              {/* Interruptor opcional: aplicar nombres/estructura de atributos a toda la plantilla */}
+              <div
+                onClick={() => setSyncSkillsToAll(prev => !prev)}
+                className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 select-none ${
+                  syncSkillsToAll
+                    ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400/70 shadow-sm'
+                    : 'bg-slate-50/90 dark:bg-slate-900/50 border-slate-200 dark:border-slate-700 hover:border-[#272E61]/40 dark:hover:border-sky-400/40'
+                }`}
+              >
+                <div className="min-w-0">
+                  <span className={`block text-[11px] font-black uppercase tracking-wider ${
+                    syncSkillsToAll ? 'text-emerald-700 dark:text-emerald-300' : 'text-[#272E61] dark:text-white'
+                  }`}>
+                    Aplicar nombres de atributos a todos los porteros
+                  </span>
+                  <span className="block text-[10px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                    {syncSkillsToAll
+                      ? 'Activo: al guardar se actualizarán los nombres y lista en toda la plantilla manteniendo la puntuación de cada portero.'
+                      : 'Desactivado: los cambios de nombres solo afectarán a este portero.'}
+                  </span>
+                </div>
+                <div className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
+                  syncSkillsToAll ? 'bg-emerald-500 justify-end' : 'bg-slate-300 dark:bg-slate-700 justify-start'
+                }`}>
+                  <div className="w-5 h-5 rounded-full bg-white shadow-md" />
                 </div>
               </div>
 
