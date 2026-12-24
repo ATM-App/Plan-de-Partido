@@ -547,6 +547,84 @@ const resolveTournamentMatchShieldUrl = (matchItem, rivalsList = []) => {
   return found?.shieldUrl || '';
 };
 
+// Resuelve de forma unificada (App, Vista QR y PDF) el resultado de penaltis y quién queda eliminado tras empate
+const resolveTournamentPenaltyInfo = (m) => {
+  if (!m) return null;
+  const hasRegScore =
+    m.goalsATM !== undefined && m.goalsATM !== '-' && m.goalsATM !== '' &&
+    m.goalsRival !== undefined && m.goalsRival !== '-' && m.goalsRival !== '';
+  if (!hasRegScore) return null;
+
+  const gA = parseInt(m.goalsATM, 10);
+  const gR = parseInt(m.goalsRival, 10);
+  if (isNaN(gA) || isNaN(gR) || gA !== gR) return null;
+
+  const hasPenScore =
+    m.penATM !== undefined && m.penATM !== '-' && m.penATM !== '' &&
+    m.penRival !== undefined && m.penRival !== '-' && m.penRival !== '';
+  const pA = hasPenScore ? parseInt(m.penATM, 10) : null;
+  const pR = hasPenScore ? parseInt(m.penRival, 10) : null;
+
+  let outcome = m.penOutcome || '';
+  let winner = null;
+
+  if (hasPenScore && !isNaN(pA) && !isNaN(pR) && pA !== pR) {
+    winner = pA > pR ? 'ATM' : 'RIVAL';
+  } else if (outcome.startsWith('ATM')) {
+    winner = 'ATM';
+  } else if (outcome.startsWith('RIVAL')) {
+    winner = 'RIVAL';
+  }
+
+  if (!hasPenScore && !winner) return null;
+
+  if (winner === 'ATM' && outcome.startsWith('RIVAL')) outcome = '';
+  if (winner === 'RIVAL' && outcome.startsWith('ATM')) outcome = '';
+
+  const phase = String(m.matchday || '').toLowerCase();
+  const isKnockout =
+    phase.includes('1/16') ||
+    phase.includes('1/8') ||
+    phase.includes('1/4') ||
+    phase.includes('semi');
+  const isFinalMatch = phase === 'final';
+
+  if (!outcome && winner) {
+    outcome = isKnockout
+      ? (winner === 'ATM' ? 'ATM_ELIM' : 'RIVAL_ELIM')
+      : (winner === 'ATM' ? 'ATM_WIN' : 'RIVAL_WIN');
+  }
+
+  const isAtmWin = winner === 'ATM';
+  const penScoreText = hasPenScore && !isNaN(pA) && !isNaN(pR) ? `${pA} - ${pR}` : '';
+  const penShortBadge = hasPenScore && !isNaN(pA) && !isNaN(pR) ? `PEN. ${pA}-${pR}` : 'PENALTIS';
+
+  let statusText = '';
+  if (outcome === 'ATM_ELIM') {
+    statusText = 'GANA ATM A PENALTIS · RIVAL ELIMINADO';
+  } else if (outcome === 'RIVAL_ELIM') {
+    statusText = 'GANA RIVAL A PENALTIS · ATM ELIMINADO';
+  } else if (outcome === 'ATM_WIN') {
+    statusText = isFinalMatch ? 'GANA ATM A PENALTIS · CAMPEÓN' : 'GANA ATM A PENALTIS';
+  } else if (outcome === 'RIVAL_WIN') {
+    statusText = isFinalMatch ? 'GANA RIVAL A PENALTIS · SUBCAMPEÓN' : 'GANA RIVAL A PENALTIS';
+  } else if (penScoreText) {
+    statusText = `PENALTIS (${pA}-${pR})`;
+  }
+
+  return {
+    hasPenScore: Boolean(penScoreText),
+    pA,
+    pR,
+    winner,
+    isAtmWin,
+    outcome,
+    penScoreText,
+    penShortBadge,
+    statusText
+  };
+};
+
 // Retrato Editorial de Portada con Esquinas Redondeadas Perfectas + Píldora Flotante visionOS
 // 1. Píldora Superior Derecha de Cabecera Interior en Cristal visionOS (Reemplaza el bloque rojo plano)
 const generateHeaderGlassPillB64 = (text = 'TORNEO') => {
@@ -3588,40 +3666,43 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
         ensureSpace(24, "Partidos del Torneo");
         curY = drawTorneoHeader(curY);
         tMatches.forEach((m, idx) => {
-          if (curY > H - 22) {
+          const penInfo = resolveTournamentPenaltyInfo(m);
+          const rowH = penInfo ? 15.5 : 11;
+          if (curY + rowH > H - 18) {
             addInteriorPage("Partidos del Torneo (Continuación)");
             curY = drawTorneoHeader(curY);
           }
-          const rowH = 11;
           doc.setFillColor(idx % 2 === 0 ? 255 : 246, idx % 2 === 0 ? 255 : 249, idx % 2 === 0 ? 255 : 254);
           doc.rect(14, curY - 4, W - 28, rowH, 'F');
           doc.setDrawColor(...borderSoft);
           doc.setLineWidth(0.25);
-          doc.line(14, curY + 7, W - 14, curY + 7);
+          doc.line(14, curY - 4 + rowH, W - 14, curY - 4 + rowH);
 
           const vis = tMatchesVisuals[idx] || {};
           const resStr = `${m.goalsATM !== '-' && m.goalsATM !== undefined ? m.goalsATM : 0} - ${m.goalsRival !== '-' && m.goalsRival !== undefined ? m.goalsRival : 0}`;
           const gRec = m.goalsConcededByGk !== '-' && m.goalsConcededByGk !== '' && m.goalsConcededByGk !== undefined ? m.goalsConcededByGk : (m.goalsRival !== '-' ? m.goalsRival : 0);
+          const midTextY = penInfo ? curY + 4.4 : curY + 2.5;
 
           // 1. Fase
           doc.setTextColor(...textMuted);
           doc.setFont("Roboto", "bold");
           doc.setFontSize(7.5);
-          doc.text(String(m.matchday || '-'), 18, curY + 2.5);
+          doc.text(String(m.matchday || '-'), 18, midTextY);
 
           // 2. Bandera HD centrada en la columna PAÍS
           if (vis.flagB64) {
-            doc.addImage(vis.flagB64, 'PNG', 46.4, curY - 1.2, 7.2, 4.8);
+            doc.addImage(vis.flagB64, 'PNG', 46.4, penInfo ? curY + 1.3 : curY - 1.2, 7.2, 4.8);
           }
 
           // 3. Escudo opcional en medallón perla a la izquierda del nombre + Nombre del Club Rival
           let rivalTextX = 64;
           if (vis.shieldB64) {
+            const shY = penInfo ? curY - 0.1 : curY - 2.6;
             doc.setFillColor(255, 255, 255);
             doc.setDrawColor(...borderSoft);
             doc.setLineWidth(0.25);
-            doc.roundedRect(64, curY - 2.6, 7.6, 7.6, 1.8, 1.8, 'FD');
-            doc.addImage(vis.shieldB64, 'PNG', 64.7, curY - 1.9, 6.2, 6.2);
+            doc.roundedRect(64, shY, 7.6, 7.6, 1.8, 1.8, 'FD');
+            doc.addImage(vis.shieldB64, 'PNG', 64.7, shY + 0.7, 6.2, 6.2);
             rivalTextX = 73.8;
           }
 
@@ -3629,16 +3710,57 @@ const exportarInformePDFVectorial = async (gk, informe, darkMode, showNotificati
           doc.setFont("Roboto", "bold");
           doc.setFontSize(7.8);
           const maxRivW = vis.shieldB64 ? 63 : 72;
-          doc.text(doc.splitTextToSize(String(m.rival || 'RIVAL').toUpperCase(), maxRivW)[0] || 'RIVAL', rivalTextX, curY + 2.5);
+          doc.text(
+            doc.splitTextToSize(String(m.rival || 'RIVAL').toUpperCase(), maxRivW)[0] || 'RIVAL',
+            rivalTextX,
+            penInfo ? curY + 1.6 : curY + 2.5
+          );
 
-          // 4. Resultado, Goles Encajados y Minutos
-          doc.text(resStr, 149, curY + 2.5, { align: 'center' });
+          // Etiqueta bajo el rival indicando quién gana a penaltis y quién queda eliminado
+          if (penInfo && penInfo.statusText) {
+            doc.setFont("Roboto", "bold");
+            doc.setFontSize(5.7);
+            const stLbl = penInfo.statusText.toUpperCase();
+            const pillW = Math.min(maxRivW, doc.getTextWidth(stLbl) + 4.4);
+            if (penInfo.isAtmWin) {
+              doc.setFillColor(220, 252, 231);
+              doc.setDrawColor(110, 231, 183);
+            } else {
+              doc.setFillColor(254, 226, 226);
+              doc.setDrawColor(252, 165, 165);
+            }
+            doc.setLineWidth(0.25);
+            doc.roundedRect(rivalTextX, curY + 3.6, pillW, 4.7, 1.4, 1.4, 'FD');
+            if (penInfo.isAtmWin) doc.setTextColor(5, 150, 105);
+            else doc.setTextColor(...redAtm);
+            doc.text(stLbl, rivalTextX + 2.2, curY + 6.8, { maxWidth: pillW - 3 });
+          }
 
+          // 4. Resultado (+ Cápsula PEN. X-Y si hubo tanda), Goles Encajados y Minutos
+          doc.setTextColor(...textDark);
+          doc.setFont("Roboto", "bold");
+          doc.setFontSize(7.8);
+          doc.text(resStr, 149, penInfo ? curY + 1.6 : curY + 2.5, { align: 'center' });
+
+          if (penInfo) {
+            doc.setFont("Roboto", "bold");
+            doc.setFontSize(5.9);
+            const pBadge = penInfo.penShortBadge;
+            const pW = Math.max(15, doc.getTextWidth(pBadge) + 4.2);
+            if (penInfo.isAtmWin) doc.setFillColor(16, 185, 129);
+            else doc.setFillColor(...redAtm);
+            doc.roundedRect(149 - pW / 2, curY + 3.6, pW, 4.7, 1.4, 1.4, 'F');
+            doc.setTextColor(255, 255, 255);
+            doc.text(pBadge, 149, curY + 6.8, { align: 'center' });
+          }
+
+          doc.setFont("Roboto", "bold");
+          doc.setFontSize(7.8);
           doc.setTextColor(parseInt(gRec) === 0 ? 16 : 203, parseInt(gRec) === 0 ? 185 : 53, parseInt(gRec) === 0 ? 129 : 36);
-          doc.text(String(gRec), 170, curY + 2.5, { align: 'center' });
+          doc.text(String(gRec), 170, midTextY, { align: 'center' });
 
           doc.setTextColor(...textDark);
-          doc.text(`${m.minutes || 0}'`, 188, curY + 2.5, { align: 'center' });
+          doc.text(`${m.minutes || 0}'`, 188, midTextY, { align: 'center' });
           curY += rowH;
         });
         curY += 4;
@@ -4869,36 +4991,69 @@ function PublicReportView({ reportId, informesList = [], goalkeepers = [], rival
                       <span className="text-blue-200 tabular-nums">{m.minutes || 0}' jugados</span>
                     </div>
 
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-gradient-to-b from-white to-slate-100 p-1.5 flex items-center justify-center shrink-0 shadow-md">
-                          {shieldSrc ? (
-                            <img src={shieldSrc} alt={m.rival} className="w-full h-full object-contain" />
-                          ) : (
-                            <Swords size={15} className="text-slate-500" />
-                          )}
-                        </div>
-                        <span className="font-black text-xs sm:text-sm uppercase text-white truncate">
-                          {m.rival || 'Club Rival'}
-                        </span>
-                      </div>
+                    {(() => {
+                      const penInfo = resolveTournamentPenaltyInfo(m);
+                      return (
+                        <>
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="w-9 h-9 rounded-xl bg-gradient-to-b from-white to-slate-100 p-1.5 flex items-center justify-center shrink-0 shadow-md">
+                                {shieldSrc ? (
+                                  <img src={shieldSrc} alt={m.rival} className="w-full h-full object-contain" />
+                                ) : (
+                                  <Swords size={15} className="text-slate-500" />
+                                )}
+                              </div>
+                              <span className="font-black text-xs sm:text-sm uppercase text-white truncate">
+                                {m.rival || 'Club Rival'}
+                              </span>
+                            </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="px-2.5 py-1 rounded-xl bg-white/10 border border-white/15 text-xs font-black text-white tabular-nums">
-                          {m.goalsATM !== '-' && m.goalsATM !== undefined ? m.goalsATM : 0} - {m.goalsRival !== '-' && m.goalsRival !== undefined ? m.goalsRival : 0}
-                        </span>
-                        <span
-                          className={`px-2.5 py-1 rounded-xl text-[10px] font-black uppercase border tabular-nums ${
-                            isClean
-                              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/35'
-                              : 'bg-rose-500/20 text-rose-200 border-rose-400/35'
-                          }`}
-                          title="Goles encajados por el portero"
-                        >
-                          {gRec} G.E.
-                        </span>
-                      </div>
-                    </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="px-2.5 py-1 rounded-xl bg-white/10 border border-white/15 text-xs font-black text-white tabular-nums">
+                                {m.goalsATM !== '-' && m.goalsATM !== undefined ? m.goalsATM : 0} - {m.goalsRival !== '-' && m.goalsRival !== undefined ? m.goalsRival : 0}
+                              </span>
+                              {penInfo && (
+                                <span
+                                  className={`px-2 py-1 rounded-xl text-[10px] font-black uppercase border tabular-nums ${
+                                    penInfo.isAtmWin
+                                      ? 'bg-emerald-500/25 text-emerald-200 border-emerald-400/45'
+                                      : 'bg-[#CB3524]/30 text-rose-200 border-rose-400/45'
+                                  }`}
+                                >
+                                  {penInfo.penShortBadge}
+                                </span>
+                              )}
+                              <span
+                                className={`px-2.5 py-1 rounded-xl text-[10px] font-black uppercase border tabular-nums ${
+                                  isClean
+                                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/35'
+                                    : 'bg-rose-500/20 text-rose-200 border-rose-400/35'
+                                }`}
+                                title="Goles encajados por el portero"
+                              >
+                                {gRec} G.E.
+                              </span>
+                            </div>
+                          </div>
+
+                          {penInfo && penInfo.statusText && (
+                            <div
+                              className={`px-3 py-1.5 rounded-xl border text-[10px] font-black uppercase tracking-wider flex items-center justify-between gap-2 ${
+                                penInfo.isAtmWin
+                                  ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                                  : 'bg-rose-500/15 border-rose-400/35 text-rose-200'
+                              }`}
+                            >
+                              <span>⚽ {penInfo.statusText}</span>
+                              {penInfo.penScoreText && (
+                                <span className="tabular-nums font-black">PEN: {penInfo.penScoreText}</span>
+                              )}
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
                 );
               })}
@@ -12266,7 +12421,12 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
       setFormData(prev => ({
         ...prev, titulo: report.titulo || '', fecha: report.fecha || prev.fecha, ubicacionTorneo: report.ubicacionTorneo || '',
         hotelTorneo: report.hotelTorneo || '', logoTorneo: report.logoTorneo || '',
-        partidosTorneo: (report.partidosTorneo || []).map(m => ({ ...m, id: Date.now() + Math.random(), goalsRival: '-', minutes: '' }))
+        partidosTorneo: (report.partidosTorneo || []).map(m => ({
+          ...m,
+          id: Date.now() + Math.random(),
+          goalsConcededByGk: '-',
+          minutes: ''
+        }))
       }));
     }
   };
@@ -12280,7 +12440,25 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
     }
   };
 
-  const addMatch = () => setFormData(prev => ({ ...prev, partidosTorneo: [...prev.partidosTorneo, { id: Date.now(), matchday: 'Grupos J1', rival: '', country: '🇪🇸 España', goalsATM: '-', goalsRival: '-', goalsConcededByGk: '-', minutes: '' }] }));
+  const addMatch = () => setFormData(prev => ({
+    ...prev,
+    partidosTorneo: [
+      ...prev.partidosTorneo,
+      {
+        id: Date.now(),
+        matchday: 'Grupos J1',
+        rival: '',
+        country: 'España',
+        goalsATM: '-',
+        goalsRival: '-',
+        goalsConcededByGk: '-',
+        minutes: '',
+        penATM: '-',
+        penRival: '-',
+        penOutcome: ''
+      }
+    ]
+  }));
   const removeMatch = (id) => setFormData(prev => ({ ...prev, partidosTorneo: prev.partidosTorneo.filter(m => m.id !== id) }));
   const updateMatch = (id, field, value) => setFormData(prev => ({ ...prev, partidosTorneo: prev.partidosTorneo.map(m => m.id === id ? { ...m, [field]: value } : m) }));
 
@@ -12623,6 +12801,30 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                         <div className="text-[11px] font-semibold text-slate-300 truncate mt-0.5" title={`${contextSub} · ${fStr}`}>
                           {contextSub} · <span className="text-sky-300 font-bold tabular-nums">{fStr}</span>
                         </div>
+
+                        {rep.tipo === 'torneo' && Array.isArray(rep.partidosTorneo) && (() => {
+                          const penMatches = rep.partidosTorneo
+                            .map(pm => ({ pm, info: resolveTournamentPenaltyInfo(pm) }))
+                            .filter(x => x.info);
+                          if (penMatches.length === 0) return null;
+                          return (
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                              {penMatches.map(({ pm, info }, pIdx) => (
+                                <span
+                                  key={pIdx}
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border ${
+                                    info.isAtmWin
+                                      ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
+                                      : 'bg-rose-500/20 text-rose-200 border-rose-400/40'
+                                  }`}
+                                  title={`${pm.matchday || 'Partido'} vs ${pm.rival || 'Rival'}: ${pm.goalsATM}-${pm.goalsRival} (${info.penShortBadge}) · ${info.statusText}`}
+                                >
+                                  ⚽ {pm.matchday ? `${pm.matchday}: ` : ''}{pm.goalsATM}-{pm.goalsRival} ({info.penShortBadge} · {info.isAtmWin ? 'PASA ATM' : 'ATM ELIM.'})
+                                </span>
+                              ))}
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
 
@@ -13766,7 +13968,15 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                                   </label>
                                   <select
                                     value={match.goalsATM}
-                                    onChange={(e) => updateMatch(match.id, 'goalsATM', e.target.value)}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      updateMatch(match.id, 'goalsATM', val);
+                                      if (val === '-' || match.goalsRival === '-' || parseInt(val, 10) !== parseInt(match.goalsRival, 10)) {
+                                        updateMatch(match.id, 'penATM', '-');
+                                        updateMatch(match.id, 'penRival', '-');
+                                        updateMatch(match.id, 'penOutcome', '');
+                                      }
+                                    }}
                                     className="w-full h-11 bg-white dark:bg-slate-900/75 border border-slate-200/90 dark:border-white/15 focus:border-[#272E61] dark:focus:border-sky-400 rounded-xl px-3 text-sm font-black text-[#272E61] dark:text-white outline-none cursor-pointer tabular-nums"
                                   >
                                     <option value="-" className="text-slate-900">-</option>
@@ -13788,6 +13998,11 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                                       updateMatch(match.id, 'goalsRival', val);
                                       if (val === '-' || parseInt(val) === 0) {
                                         updateMatch(match.id, 'goalsConcededByGk', val === '0' ? '0' : '-');
+                                      }
+                                      if (val === '-' || match.goalsATM === '-' || parseInt(val, 10) !== parseInt(match.goalsATM, 10)) {
+                                        updateMatch(match.id, 'penATM', '-');
+                                        updateMatch(match.id, 'penRival', '-');
+                                        updateMatch(match.id, 'penOutcome', '');
                                       }
                                     }}
                                     className="w-full h-11 bg-rose-50/70 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-400/35 focus:border-[#CB3524] rounded-xl px-3 text-sm font-black text-[#CB3524] dark:text-rose-200 outline-none cursor-pointer tabular-nums"
@@ -13843,6 +14058,129 @@ function ModuleInformes({ gks, matches = [], rivals = [], activeSeason = '2026/2
                                   </div>
                                 </div>
                               </div>
+
+                              {/* FILA 3 OPCIONAL (SOLO CUANDO HAY EMPATE): DESEMPATE POR PENALTIS Y ELIMINADO */}
+                              {match.goalsATM !== '-' &&
+                                match.goalsATM !== undefined &&
+                                match.goalsRival !== '-' &&
+                                match.goalsRival !== undefined &&
+                                parseInt(match.goalsATM, 10) === parseInt(match.goalsRival, 10) && (() => {
+                                  const penInfo = resolveTournamentPenaltyInfo(match);
+                                  const autoPickOutcome = (nextPenAtm, nextPenRiv) => {
+                                    if (nextPenAtm === '-' || nextPenRiv === '-' || nextPenAtm === undefined || nextPenRiv === undefined) return;
+                                    const pA = parseInt(nextPenAtm, 10);
+                                    const pR = parseInt(nextPenRiv, 10);
+                                    if (isNaN(pA) || isNaN(pR) || pA === pR) return;
+                                    const phase = String(match.matchday || '').toLowerCase();
+                                    const isKo = phase.includes('1/16') || phase.includes('1/8') || phase.includes('1/4') || phase.includes('semi');
+                                    const nextOut = pA > pR ? (isKo ? 'ATM_ELIM' : 'ATM_WIN') : (isKo ? 'RIVAL_ELIM' : 'RIVAL_WIN');
+                                    updateMatch(match.id, 'penOutcome', nextOut);
+                                  };
+
+                                  return (
+                                    <div className="mt-3 rounded-2xl p-4 bg-amber-50/70 dark:bg-white/[0.05] border border-amber-300/60 dark:border-sky-300/25 space-y-3">
+                                      <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <span className="text-[10px] font-black uppercase tracking-widest text-[#272E61] dark:text-amber-300 flex items-center gap-1.5">
+                                          ⚽ Tanda de Penaltis tras Empate (Opcional)
+                                        </span>
+                                        {penInfo && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              updateMatch(match.id, 'penATM', '-');
+                                              updateMatch(match.id, 'penRival', '-');
+                                              updateMatch(match.id, 'penOutcome', '');
+                                            }}
+                                            className="text-[9px] font-black uppercase tracking-wider text-slate-500 hover:text-[#CB3524] dark:text-slate-300 dark:hover:text-rose-300 cursor-pointer"
+                                          >
+                                            Limpiar penaltis
+                                          </button>
+                                        )}
+                                      </div>
+
+                                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                                        <div className="sm:col-span-3">
+                                          <label className="block text-[10px] font-black uppercase tracking-widest text-sky-600 dark:text-sky-300 mb-1 pl-1">
+                                            Pen. ATM
+                                          </label>
+                                          <select
+                                            value={match.penATM ?? '-'}
+                                            onChange={(e) => {
+                                              const v = e.target.value;
+                                              updateMatch(match.id, 'penATM', v);
+                                              autoPickOutcome(v, match.penRival ?? '-');
+                                            }}
+                                            className="w-full h-10 bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-white/15 rounded-xl px-3 text-xs font-black text-[#272E61] dark:text-white outline-none cursor-pointer tabular-nums"
+                                          >
+                                            <option value="-" className="text-slate-900">-</option>
+                                            {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map(n => (
+                                              <option key={n} value={String(n)} className="text-slate-900">{n}</option>
+                                            ))}
+                                          </select>
+                                        </div>
+
+                                        <div className="sm:col-span-3">
+                                          <label className="block text-[10px] font-black uppercase tracking-widest text-[#CB3524] dark:text-rose-300 mb-1 pl-1">
+                                            Pen. Rival
+                                          </label>
+                                          <select
+                                            value={match.penRival ?? '-'}
+                                            onChange={(e) => {
+                                              const v = e.target.value;
+                                              updateMatch(match.id, 'penRival', v);
+                                              autoPickOutcome(match.penATM ?? '-', v);
+                                            }}
+                                            className="w-full h-10 bg-white dark:bg-slate-900/80 border border-rose-200 dark:border-rose-400/35 rounded-xl px-3 text-xs font-black text-[#CB3524] dark:text-rose-200 outline-none cursor-pointer tabular-nums"
+                                          >
+                                            <option value="-" className="text-slate-900">-</option>
+                                            {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map(n => (
+                                              <option key={n} value={String(n)} className="text-slate-900">{n}</option>
+                                            ))}
+                                          </select>
+                                        </div>
+
+                                        <div className="sm:col-span-6">
+                                          <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-blue-200/80 mb-1 pl-1">
+                                            Ganador a Penaltis y Eliminado
+                                          </label>
+                                          <select
+                                            value={penInfo?.outcome || match.penOutcome || ''}
+                                            onChange={(e) => {
+                                              const val = e.target.value;
+                                              updateMatch(match.id, 'penOutcome', val);
+                                              if (val === '') {
+                                                updateMatch(match.id, 'penATM', '-');
+                                                updateMatch(match.id, 'penRival', '-');
+                                              }
+                                            }}
+                                            className="w-full h-10 bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-white/15 rounded-xl px-3 text-xs font-extrabold text-[#272E61] dark:text-white outline-none cursor-pointer"
+                                          >
+                                            <option value="" className="text-slate-900">- Sin tanda de penaltis (Empate) -</option>
+                                            <option value="ATM_ELIM" className="text-slate-900">🟢 Gana ATM a Penaltis · Rival Eliminado</option>
+                                            <option value="RIVAL_ELIM" className="text-slate-900">🔴 Gana Rival a Penaltis · ATM Eliminado</option>
+                                            <option value="ATM_WIN" className="text-slate-900">🟢 Gana ATM a Penaltis (Final / Desempate)</option>
+                                            <option value="RIVAL_WIN" className="text-slate-900">🔴 Gana Rival a Penaltis (Final / Desempate)</option>
+                                          </select>
+                                        </div>
+                                      </div>
+
+                                      {penInfo && (
+                                        <div
+                                          className={`px-3.5 py-2 rounded-xl border text-[11px] font-black uppercase tracking-wider flex flex-wrap items-center justify-between gap-2 ${
+                                            penInfo.isAtmWin
+                                              ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                                              : 'bg-rose-500/15 border-rose-500/35 text-[#CB3524] dark:text-rose-200'
+                                          }`}
+                                        >
+                                          <span>{penInfo.statusText}</span>
+                                          <span className="px-2 py-0.5 rounded-md bg-black/10 dark:bg-white/10 tabular-nums">
+                                            {match.goalsATM} - {match.goalsRival} ({penInfo.penShortBadge})
+                                          </span>
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
                             </div>
                           </div>
                         );
